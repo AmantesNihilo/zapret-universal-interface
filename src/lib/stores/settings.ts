@@ -4,9 +4,9 @@ import type { Settings } from "$lib/api/types";
 
 export const settings = writable<Settings>({
   theme: "dark",
-  accent: "cyan",
+  accent: "coral",
   language: "ru",
-  layoutOrientation: "portrait",
+  layoutOrientation: "landscape",
   launchMinimized: false,
   closeToTray: false,
   minimizeBehavior: "taskbar",

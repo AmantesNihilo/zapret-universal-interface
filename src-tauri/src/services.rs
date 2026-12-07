@@ -280,17 +280,26 @@ pub fn start_zapret(
         ),
     );
 
+    let flowseal = state
+        .lock()
+        .unwrap()
+        .settings
+        .flowseal
+        .for_engine(preset.engine)
+        .clone();
     let (mut command, launch_summary) = match preset.engine {
         ZapretEngine::Classic => {
-            let launch_path = managed_zapret_script(&preset).map_err(|error| {
-                logged_start_failure(
-                    app,
-                    state,
-                    LogSource::Zapret,
-                    "Classic script preparation",
-                    error,
-                )
-            })?;
+            let bundled = crate::flowseal::is_bundled_classic(Path::new(&preset.path));
+            let launch_path = managed_zapret_script(&preset, bundled.then_some(&flowseal))
+                .map_err(|error| {
+                    logged_start_failure(
+                        app,
+                        state,
+                        LogSource::Zapret,
+                        "Classic script preparation",
+                        error,
+                    )
+                })?;
             let launch_dir = Path::new(&preset.path)
                 .parent()
                 .unwrap_or_else(|| Path::new("."));
@@ -301,6 +310,19 @@ pub fn start_zapret(
                 .arg("/C")
                 .arg(&launch_path)
                 .current_dir(launch_dir);
+            if bundled {
+                crate::flowseal::configure_classic(&mut command, launch_dir, &flowseal).map_err(
+                    |error| {
+                        logged_start_failure(
+                            app,
+                            state,
+                            LogSource::Zapret,
+                            "Flowseal settings",
+                            error,
+                        )
+                    },
+                )?;
+            }
             let summary = format!(
                 "launcher=cmd.exe, script={}, working_dir={}, target={}",
                 launch_path.display(),
@@ -330,15 +352,24 @@ pub fn start_zapret(
                     format!("winws2.exe not found: {}", executable.display()),
                 ));
             }
-            let arguments = zapret2_config_arguments(Path::new(&preset.path)).map_err(|error| {
-                logged_start_failure(
-                    app,
-                    state,
-                    LogSource::Zapret,
-                    "Zapret 2 config parsing",
-                    error,
-                )
-            })?;
+            let arguments = zapret2_config_arguments(Path::new(&preset.path))
+                .and_then(|template| {
+                    crate::flowseal::zapret2_arguments(
+                        &root,
+                        &paths::data_dir().join("runtime"),
+                        template,
+                        &flowseal,
+                    )
+                })
+                .map_err(|error| {
+                    logged_start_failure(
+                        app,
+                        state,
+                        LogSource::Zapret,
+                        "Zapret 2 config parsing",
+                        error,
+                    )
+                })?;
             let summary = format!(
                 "executable={}, working_dir={}, option_count={}, options={}",
                 executable.display(),
@@ -348,6 +379,7 @@ pub fn start_zapret(
             );
             let mut command = Command::new(executable);
             command.args(arguments).current_dir(root);
+            crate::flowseal::configure_zapret2(&mut command, &flowseal);
             (command, summary)
         }
     };
@@ -594,7 +626,10 @@ fn clear_owned_winws_marker() {
     let _ = std::fs::remove_file(owned_winws_marker_path());
 }
 
-fn managed_zapret_script(preset: &crate::models::Preset) -> Result<PathBuf, String> {
+fn managed_zapret_script(
+    preset: &crate::models::Preset,
+    bundled_options: Option<&crate::flowseal::FlowsealOptions>,
+) -> Result<PathBuf, String> {
     let source_path = Path::new(&preset.path);
     let content = std::fs::read_to_string(source_path).map_err(|error| error.to_string())?;
     let source_dir = source_path.parent().unwrap_or_else(|| Path::new("."));
@@ -607,6 +642,13 @@ fn managed_zapret_script(preset: &crate::models::Preset) -> Result<PathBuf, Stri
 
     for line in content.lines() {
         let line = line.replace("%~dp0", &source_dir_text);
+        let line = match bundled_options {
+            Some(options) => {
+                changed = true;
+                crate::flowseal::classic_line(&line, options)
+            }
+            None => line,
+        };
         if skip_update_check_line(&line) {
             output.push_str("rem zui: disabled upstream update check");
             changed = true;
@@ -772,7 +814,7 @@ fn ensure_no_foreign_zapret_processes(state: &Mutex<RuntimeState>) -> Result<(),
     Ok(())
 }
 
-const ZAPRET2_ENGINE_VERSION: &str = "1.0.5.2";
+const ZAPRET2_ENGINE_VERSION: &str = "flowseal-2.0.0";
 
 fn validate_zapret2_resources(root: &Path) -> Result<(), String> {
     for relative in [
@@ -783,6 +825,11 @@ fn validate_zapret2_resources(root: &Path) -> Result<(), String> {
         "exe/WinDivert64.sys",
         "lua/zapret-lib.lua",
         "lua/zapret-antidpi.lua",
+        "lua/blobs.lua",
+        "lua/wssize-compensate.lua",
+        "lua/wssize-retry.lua",
+        "lua/zui-active-fakes.lua",
+        "youtube-ws.json",
     ] {
         let path = root.join(relative);
         if !path.exists() {
@@ -1098,6 +1145,7 @@ pub fn refresh_status(app: &AppHandle, state: &Mutex<RuntimeState>) {
     let zapret_error = runtime.app_state.zapret.error.clone();
     let tg_ws_error = runtime.app_state.tg_ws.error.clone();
     drop(runtime);
+    crate::tray::sync_icon(app);
 
     if zapret_error != previous_zapret_error {
         if let Some(error) = zapret_error {
@@ -1113,6 +1161,7 @@ pub fn refresh_status(app: &AppHandle, state: &Mutex<RuntimeState>) {
 
 pub fn emit_state(app: &AppHandle, state: &Mutex<RuntimeState>) {
     let app_state = state.lock().unwrap().app_state.clone();
+    crate::tray::sync_icon(app);
     let _ = app.emit("app_state_changed", app_state);
 }
 

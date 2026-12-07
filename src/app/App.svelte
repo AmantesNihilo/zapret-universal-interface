@@ -1,18 +1,20 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { get } from "svelte/store";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { CircleHelp, Minus, X } from "@lucide/svelte";
+  import { Minus, X } from "@lucide/svelte";
   import { commands } from "$lib/api/commands";
+  import { applyProfilePatch, type ProfilePatch } from "$lib/features/profiles/model";
   import type {
     ConflictProcess,
     Preset,
-    Profile,
     Settings as SettingsModel,
+    TestResult,
     TestTargetConfig,
     ZapretEngine
   } from "$lib/api/types";
-  import StatusBadge from "$lib/components/StatusBadge.svelte";
+  import AppSidebar, { type AppView } from "$lib/app/AppSidebar.svelte";
   import { useAppLifecycle } from "$lib/app/lifecycle";
   import AppNotifications from "$lib/features/notifications/AppNotifications.svelte";
   import AboutDialog from "$lib/features/about/AboutDialog.svelte";
@@ -20,12 +22,14 @@
   import UpdateDialog from "$lib/features/updater/UpdateDialog.svelte";
   import { UpdateController } from "$lib/features/updater/updateController.svelte";
   import TestSelectionDialog from "$lib/features/network-test/TestSelectionDialog.svelte";
+  import TestStopDialog from "$lib/features/network-test/TestStopDialog.svelte";
   import TestTargetEditorDialog from "$lib/features/network-test/TestTargetEditorDialog.svelte";
   import TestDetailsDialog from "$lib/features/network-test/TestDetailsDialog.svelte";
   import MinimizeChoiceDialog from "$lib/features/window/MinimizeChoiceDialog.svelte";
   import ConflictDialog from "$lib/features/profiles/ConflictDialog.svelte";
   import ActivityView from "$lib/features/activity/ActivityView.svelte";
   import MainView from "$lib/features/profiles/MainView.svelte";
+  import EngineChoiceDialog from "$lib/features/settings/EngineChoiceDialog.svelte";
   import GeneralSettings from "$lib/features/settings/GeneralSettings.svelte";
   import ServicesSettings from "$lib/features/settings/ServicesSettings.svelte";
   import SettingsView from "$lib/features/settings/SettingsView.svelte";
@@ -54,15 +58,15 @@
   import { diagnostics, loadDiagnostics } from "$lib/stores/diagnostics";
   import {
     batchRecommendations,
-    currentProgress,
-    currentTargets,
     testAbortReason,
     testResults,
     testRunning,
     testStopping
   } from "$lib/stores/tests";
 
-  let view = $state<"main" | "settings" | "activity">("main");
+  let view = $state<AppView>("main");
+  let railCollapsed = $state(false);
+  let engineDialogOpen = $state(false);
   let error = $state<string | null>(null);
   let busy = $state(false);
   let presetSearch = $state("");
@@ -70,17 +74,17 @@
   let favoritePresetsOnly = $state(false);
   let settingsTab = $state<SettingsTab>("general");
   let conflictApps = $state<ConflictProcess[]>([]);
-  let aboutOpen = $state(false);
+  let continuingConflictStart = $state(false);
+  const waitingToStart = $derived(conflictApps.length > 0 || continuingConflictStart);
   let reportOpen = $state(false);
   let reportText = $state("");
   let reportCopied = $state(false);
-  let appVersion = $state("2.2.5");
-  let changingZapretEngine = $state(false);
+  let reportBusy = $state(false);
+  let appVersion = $state("2.3.0-rc.1");
   let engineTransition = $state<ZapretEngine | null>(null);
   let minimizeChoiceOpen = $state(false);
   let minimizeRememberChoice = $state(false);
   let activitySource = $state<"app" | "engine" | "tgWs">("app");
-  let activityDirection = $state(1);
   let profileUpdateQueue: Promise<void> = Promise.resolve();
   const updater = new UpdateController((message) => (error = message));
   const networkTest = new NetworkTestController({
@@ -91,7 +95,7 @@
 
   const activeProfile = $derived.by(() => {
     const file = $profilesFile;
-    return file.profiles.find((profile) => profile.id === file.activeProfileId) ?? file.profiles[0];
+    return file.profiles.find((profile) => profile.id === file.activeProfileId) ?? file.profiles[0] ?? null;
   });
 
   const selectedPreset = $derived.by(() => {
@@ -103,9 +107,14 @@
   const enginePresets = $derived(
     $presets.filter((preset) => preset.engine === activeEngine)
   );
+  function matchesCurrentPreset(result: TestResult) {
+    return enginePresets.some((preset) =>
+      preset.id === result.presetId && (!preset.presetVersion || preset.presetVersion === result.presetVersion)
+    );
+  }
   const engineResults = $derived.by(() =>
     $testResults
-      .filter((result) => result.engine === activeEngine)
+      .filter((result) => result.engine === activeEngine && matchesCurrentPreset(result))
       .sort((left, right) => Number(right.finishedAt) - Number(left.finishedAt))
   );
   const latestEngineSessionId = $derived(engineResults[0] ? testSessionId(engineResults[0]) : null);
@@ -150,24 +159,21 @@
     return extractTgProxySecret(tgProxyLink) ?? previewTgProxySecret(activeProfile?.tgWsSecret ?? "", $t("tg.generated"));
   });
 
-  const powerLabel = $derived($appState.status === "on" ? $t("power.turnOff") : $t("power.turnOn"));
+  const servicesRunning = $derived($appState.status === "on" || $appState.zapret.state === "running" || $appState.tgWs.state === "running");
   const serviceRuntimeLocked = $derived(
-    $testRunning || $testStopping || ["starting", "on", "stopping"].includes($appState.status)
+    $testRunning || $testStopping || servicesRunning || ["starting", "stopping"].includes($appState.status)
   );
   const serviceConfigLocked = $derived(busy || serviceRuntimeLocked);
+  const testLaunchBlocked = $derived(busy || $appState.zapret.state === "running" || $appState.status === "starting" || $appState.status === "stopping");
   const activityLines = $derived.by(() => {
     if (activitySource === "engine") return $logs.filter((line) => line.source === "zapret");
     if (activitySource === "tgWs") return $logs.filter((line) => line.source === "tgWs");
     return $logs.filter((line) => line.source === "app" || line.source === "tests");
   });
-  const activitySourceIndex = $derived(
-    activitySource === "app" ? 0 : activitySource === "engine" ? 1 : 2
-  );
   const canStartProfile = $derived.by(() => {
     if (!activeProfile) return false;
     const zapretReady =
-      activeProfile.zapretEnabled &&
-      Boolean(activeProfile.zapretEngine && activeProfile.zapretPresetId);
+      activeProfile.zapretEnabled && zapretConfigured;
     const tgWsReady = activeProfile.tgWsEnabled;
     return zapretReady || tgWsReady;
   });
@@ -177,15 +183,8 @@
       $testRunning ||
       $testStopping ||
       ["starting", "stopping"].includes($appState.status) ||
-      ($appState.status !== "on" && !canStartProfile)
+      (!servicesRunning && !canStartProfile)
   );
-  const powerHint = $derived.by(() => {
-    if (selectedPreset && activeEngine) {
-      return `${activeEngine === "zapret2" ? "Zapret 2" : "Classic"} · ${selectedPreset.name}`;
-    }
-    if (activeProfile?.tgWsEnabled) return $t("power.tgReady");
-    return $t("power.selectService");
-  });
   const visiblePresets = $derived.by(() => {
     const query = presetSearch.trim().toLowerCase();
     const source = enginePresets.filter((preset) => {
@@ -203,7 +202,7 @@
     if (typeof document === "undefined") return;
     document.documentElement.dataset.theme = $settingsStore.theme;
     document.documentElement.dataset.accent = $settingsStore.accent;
-    document.documentElement.dataset.layout = $settingsStore.layoutOrientation || "portrait";
+    document.documentElement.dataset.layout = "landscape";
     document.documentElement.lang = $settingsStore.language || "ru";
   });
 
@@ -218,7 +217,7 @@
 
   useAppLifecycle({
     setAppVersion: (version) => (appVersion = version),
-    setDefaultTestTargets: (targets) => (networkTest.defaultTargets = targets),
+    setDefaultTestTargets: (targets) => { networkTest.defaultTargets = targets; },
     setError: (message) => (error = message),
     openSettings: () => openSettings("general"),
     checkForUpdatesOnLaunch: () => updater.checkOnLaunch()
@@ -240,16 +239,17 @@
 
   async function togglePower() {
     await runAction(async () => {
-      if ($appState.status === "on") {
+      await profileUpdateQueue;
+      if (servicesRunning) {
         await commands.stopProfile();
-      } else {
+      } else if (canStartProfile) {
         await startProfileWithConflictPrompt();
       }
     });
   }
 
   async function startProfileWithConflictPrompt() {
-    if (activeProfile?.zapretEnabled) {
+    if (activeProfile?.zapretEnabled && zapretConfigured) {
       const conflicts = await commands.getConflictingApps();
       if (conflicts.length > 0) {
         conflictApps = conflicts;
@@ -257,6 +257,16 @@
       }
     }
     await commands.startProfile();
+  }
+
+  async function continueConflictStart(action: () => Promise<void>) {
+    if (busy) return;
+    continuingConflictStart = true;
+    try {
+      await runAction(action);
+    } finally {
+      continuingConflictStart = false;
+    }
   }
 
   async function startProfileIgnoringConflicts() {
@@ -279,14 +289,14 @@
     view = "settings";
   }
 
-  function updateProfile(patch: Partial<Profile>): Promise<void> {
+  function updateProfile(patch: ProfilePatch): Promise<void> {
     if (!activeProfile) return Promise.resolve();
     const profileId = activeProfile.id;
     const task = profileUpdateQueue.then(async () => {
       const file = get(profilesFile);
       const current = file.profiles.find((profile) => profile.id === profileId);
       if (!current) return;
-      await saveProfile({ ...current, ...patch });
+      await saveProfile(applyProfilePatch(current, patch));
     });
     profileUpdateQueue = task.catch((caught) => {
       error = String(caught);
@@ -296,17 +306,10 @@
 
   async function chooseZapretEngine(engine: ZapretEngine) {
     if (!activeProfile || serviceRuntimeLocked || engineTransition) return;
-    if (activeProfile.zapretEngine === engine && !changingZapretEngine) return;
+    if (activeProfile.zapretEngine === engine) return;
     engineTransition = engine;
     try {
-      await Promise.all([
-        updateProfile({
-          zapretEngine: engine,
-          zapretPresetId: activeProfile.zapretEngine === engine ? activeProfile.zapretPresetId : null
-        }),
-        new Promise((resolve) => setTimeout(resolve, 620))
-      ]);
-      changingZapretEngine = false;
+      await updateProfile({ zapretEngine: engine, zapretPresetId: null });
       presetSearch = "";
       networkTest.selectedPresetIds = [];
       batchRecommendations.set([]);
@@ -315,24 +318,23 @@
     }
   }
 
-  function configureZapret() {
-    changingZapretEngine = !activeProfile?.zapretEngine;
-    openSettings("test");
+  async function configureZapret() {
+    openSettings("zapret");
+    if (!activeProfile?.zapretEngine) {
+      beginEngineChange();
+      return;
+    }
+    await tick();
+    document.querySelector<HTMLButtonElement>(".redesign-settings-body .preset-dropdown-button")?.focus();
   }
 
   function beginEngineChange() {
     if ($testRunning || $testStopping || serviceConfigLocked) return;
-    changingZapretEngine = true;
-    settingsTab = "test";
+    engineDialogOpen = true;
   }
 
   async function updateSettings(patch: Partial<SettingsModel>) {
     await saveSettings({ ...get(settingsStore), ...patch });
-  }
-
-  async function updateWindowLayout(layoutOrientation: SettingsModel["layoutOrientation"]) {
-    await updateSettings({ layoutOrientation });
-    await commands.setWindowLayout(layoutOrientation);
   }
 
   async function addCustomPresetRoot() {
@@ -429,6 +431,9 @@
   }
 
   async function openReport() {
+    if (reportBusy) return;
+    reportBusy = true;
+    reportCopied = false;
     error = null;
     try {
       await Promise.all([loadAppState(), loadLogs(), loadDiagnostics()]);
@@ -436,6 +441,8 @@
       reportOpen = true;
     } catch (caught) {
       error = String(caught);
+    } finally {
+      reportBusy = false;
     }
   }
 
@@ -443,16 +450,27 @@
     if (!reportText) {
       reportText = buildSupportReport();
     }
-    await navigator.clipboard?.writeText(reportText);
-    reportCopied = true;
-    window.setTimeout(() => (reportCopied = false), 1400);
+    try {
+      await navigator.clipboard.writeText(reportText);
+      reportCopied = true;
+      window.setTimeout(() => (reportCopied = false), 1400);
+    } catch (caught) {
+      error = String(caught);
+    }
   }
 
   async function startWindowDrag(event: PointerEvent) {
-    if (event.button !== 0) return;
-    const target = event.target as HTMLElement | null;
-    if (target?.closest("button, input, select, textarea, summary, a")) return;
-    await getCurrentWindow().startDragging();
+    if ($testStopping) return;
+    if (event.button !== 0 || !event.isPrimary || event.defaultPrevented) return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (!target.closest("[data-window-drag]")) return;
+    if (target.closest("button, input, select, textarea, summary, label, a, [contenteditable], [role=button]")) return;
+    try {
+      await getCurrentWindow().startDragging();
+    } catch {
+      // The window can be closing while the native drag starts.
+    }
   }
 
   async function requestMinimize() {
@@ -469,8 +487,6 @@
   }
 
   function selectActivitySource(source: "app" | "engine" | "tgWs") {
-    const nextIndex = source === "app" ? 0 : source === "engine" ? 1 : 2;
-    activityDirection = nextIndex >= activitySourceIndex ? 1 : -1;
     activitySource = source;
   }
 
@@ -496,68 +512,60 @@
   }
 </script>
 
-<main class="shell">
-  <section class="utility-window">
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <header class="topbar" data-tauri-drag-region onpointerdown={startWindowDrag}>
-      <StatusBadge state={$appState.status} testing={$testRunning} />
-      <h1 class="top-title" data-tauri-drag-region>ZUI</h1>
-      <div class="window-actions">
-        <button class="icon-button" type="button" onclick={() => (aboutOpen = true)} title={$t("top.about")}>
-          <CircleHelp size={16} />
-        </button>
-        <button class="icon-button" type="button" onclick={requestMinimize} title={$t("top.hide")}>
-          <Minus size={16} />
-        </button>
-        <button class="icon-button danger-button" type="button" onclick={() => commands.quitApp()} title={$t("top.close")}>
-          <X size={16} />
-        </button>
-      </div>
-    </header>
-
-    {#if view === "main"}
-      <MainView
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<main class="shell" onpointerdown={startWindowDrag}>
+  <section class="utility-window zui-redesign">
+    <AppSidebar {view} collapsed={railCollapsed} onNavigate={(next) => (view = next)} onToggle={() => (railCollapsed = !railCollapsed)} />
+    <div class="app-pane">
+      <header class="app-chrome" data-window-drag>
+        <div class="window-actions">
+          <button class="icon-button" type="button" onclick={requestMinimize} title={$t("top.hide")} aria-label={$t("top.hide")}><Minus size={16} /></button>
+          <button class="icon-button danger-button" type="button" onclick={() => commands.quitApp()} title={$t("top.close")} aria-label={$t("top.close")}><X size={16} /></button>
+        </div>
+      </header>
+      {#key view}
+      <div class="app-screen" class:activity-screen={view === "activity"}>
+        <div class="screen-content">
+        {#if view === "main"}
+          <MainView
         appState={$appState}
         {activeProfile}
         {activeEngine}
         {selectedPreset}
         {zapretConfigured}
         {busy}
-        {powerLabel}
-        {powerHint}
+        running={servicesRunning}
+        {waitingToStart}
         {powerDisabled}
+        testing={networkTest.launching || $testRunning || $testStopping}
+        testStopping={$testStopping}
         {serviceConfigLocked}
         {tgProxyLink}
         onTogglePower={togglePower}
         onUpdateProfile={updateProfile}
         onConfigureZapret={configureZapret}
         onOpenSettings={openSettings}
-        onOpenActivity={() => (view = "activity")}
+        onOpenActivity={() => { selectActivitySource("engine"); view = "activity"; }}
         onOpenTelegramProxy={openTelegramProxyLink}
       />
-    {:else if view === "settings"}
-      <SettingsView
-        tab={settingsTab}
-        onTabChange={(tab) => (settingsTab = tab)}
-        onClose={() => (view = "main")}
-        onWindowDrag={startWindowDrag}
-      >
-          {#if settingsTab === "general"}
-            <GeneralSettings
-              {activeEngine}
-              {serviceConfigLocked}
+        {:else if view === "settings"}
+          <SettingsView tab={settingsTab} onTabChange={(tab) => (settingsTab = tab)}>
+            {#if settingsTab === "general"}
+              <GeneralSettings
+              {appVersion}
               updateInfo={updater.info}
               updateChecking={updater.checking}
-              updateMessage={updater.message}
-              onChooseEngine={(engine) => runAction(() => chooseZapretEngine(engine))}
+              updateError={updater.error}
+              updateLastChecked={updater.lastChecked}
+              updateManualChecked={updater.manualChecked}
+              updateInstalling={updater.installing}
               onUpdateSettings={updateSettings}
-              onUpdateWindowLayout={updateWindowLayout}
+              onOpenUpdate={() => (updater.open = true)}
               onCheckUpdates={() => updater.checkManual()}
             />
-          {/if}
-
-          {#if settingsTab === "services"}
-            <ServicesSettings
+            {:else}
+              <ServicesSettings
+              section={settingsTab}
               {activeProfile}
               {activeEngine}
               {enginePresets}
@@ -574,40 +582,7 @@
               onRescanPresets={() => runAction(loadPresets)}
               onAddCustomRoot={() => runAction(addCustomPresetRoot)}
             />
-          {/if}
-
-          {#if settingsTab === "test"}
-            <NetworkTestSettings
-              {activeEngine}
-              changingEngine={changingZapretEngine}
-              {engineTransition}
-              {serviceConfigLocked}
-              {enginePresets}
-              latestResult={latestEngineResult}
-              displayedResults={displayedEngineResults}
-              effectiveTargets={effectiveTestTargets}
-              {targetGroups}
-              realityExpanded={networkTest.realityExpanded}
-              targetsExpanded={networkTest.targetsExpanded}
-              resultsExpanded={networkTest.resultsExpanded}
-              onChooseEngine={(engine) => runAction(() => chooseZapretEngine(engine))}
-              onBeginEngineChange={beginEngineChange}
-              onExport={() => networkTest.exportResults()}
-              onImport={() => networkTest.importResults()}
-              onDetails={(result) => (networkTest.details = result)}
-              onTestAll={() => networkTest.testAll(enginePresets)}
-              onChoosePresets={() => networkTest.openSelection(activeProfile ?? null)}
-              onStop={() => networkTest.stop()}
-              onRealityExpandedChange={(value) => (networkTest.realityExpanded = value)}
-              onResultsExpandedChange={(value) => (networkTest.resultsExpanded = value)}
-              onTargetsExpandedChange={(value) => (networkTest.targetsExpanded = value)}
-              onUseResult={(result) => runAction(() => useRecommendedPreset(result.presetId))}
-              onEditTargets={() => networkTest.openTargetEditor(effectiveTestTargets)}
-            />
-          {/if}
-
-          {#if settingsTab === "presets"}
-            <PresetsSettings
+              {#if settingsTab === "zapret"}<PresetsSettings
               presets={visiblePresets}
               {selectedPreset}
               {activeProfile}
@@ -624,59 +599,101 @@
               onSelect={(preset) => runAction(() => selectPreset(preset))}
               onFavorite={(preset) => runAction(() => setPresetFavorite(preset.id, !preset.favorite))}
               onHidden={(preset) => runAction(() => setPresetHidden(preset.id, !preset.hidden))}
+            />{/if}
+            {/if}
+          </SettingsView>
+        {:else if view === "test"}
+          <NetworkTestSettings
+              {activeEngine}
+              {engineTransition}
+              {serviceConfigLocked}
+              launchDisabled={testLaunchBlocked}
+              launching={networkTest.launching}
+              zapretRunning={$appState.zapret.state === "running"}
+              {enginePresets}
+              latestResult={latestEngineResult}
+              displayedResults={displayedEngineResults}
+              effectiveTargets={effectiveTestTargets}
+              {targetGroups}
+              realityExpanded={networkTest.realityExpanded}
+              targetsExpanded={networkTest.targetsExpanded}
+              onChooseEngine={(engine) => runAction(() => chooseZapretEngine(engine))}
+              onSaveFlowseal={async (engine, options) => {
+                const saved = get(settingsStore).flowseal;
+                await updateSettings({ flowseal: { ...saved, [engine]: options } });
+              }}
+              onBeginEngineChange={beginEngineChange}
+              onExport={() => networkTest.exportResults()}
+              onImport={() => networkTest.importResults()}
+              onDetails={(result) => (networkTest.details = result)}
+              onTestAll={() => networkTest.testAll(enginePresets)}
+              onChoosePresets={() => networkTest.openSelection(activeProfile ?? null)}
+              onStop={() => networkTest.stop()}
+              onRealityExpandedChange={(value) => (networkTest.realityExpanded = value)}
+              onTargetsExpandedChange={(value) => (networkTest.targetsExpanded = value)}
+              onEditTargets={() => networkTest.openTargetEditor(effectiveTestTargets)}
             />
-          {/if}
-
-          {#if settingsTab === "diagnostics"}
-            <DiagnosticsSettings
+        {:else if view === "status"}
+          <DiagnosticsSettings
               diagnostics={$diagnostics}
               onRefresh={() => runAction(loadDiagnostics)}
               onOpenReport={openReport}
               onOpenPath={(path) => commands.openPath(path)}
             />
-          {/if}
-      </SettingsView>
-    {:else}
-      <ActivityView
+        {:else if view === "activity"}
+          <ActivityView
         source={activitySource}
-        sourceIndex={activitySourceIndex}
-        direction={activityDirection}
         lines={activityLines}
-        allLogs={$logs}
-        appState={$appState}
         {activeEngine}
         onSelectSource={selectActivitySource}
         onClear={clearLogView}
-        onClose={() => (view = "main")}
-        onWindowDrag={startWindowDrag}
       />
-    {/if}
+        {:else}
+          <AboutDialog {appVersion} />
+        {/if}
+        </div>
+      </div>
+      {/key}
+    </div>
 
-    <AppNotifications
-      {error}
-      abortReason={$testAbortReason}
-      stopping={$testStopping}
-      onCloseError={() => (error = null)}
-      onCloseAbort={() => ($testAbortReason = null)}
+    <EngineChoiceDialog
+      open={engineDialogOpen}
+      engine={activeEngine}
+      locked={serviceConfigLocked}
+      busy={engineTransition !== null}
+      onClose={() => (engineDialogOpen = false)}
+      onSave={async (engine) => {
+        await runAction(async () => {
+          await chooseZapretEngine(engine);
+          engineDialogOpen = false;
+        });
+      }}
     />
-
-    <AboutDialog open={aboutOpen} {appVersion} onClose={() => (aboutOpen = false)} />
+    <AppNotifications
+      error={reportOpen || updater.open || minimizeChoiceOpen || conflictApps.length > 0 || networkTest.details ? null : error}
+      abortReason={$testAbortReason}
+      onCloseError={() => (error = null)}
+    />
 
     <SupportReportDialog
       open={reportOpen}
       {appVersion}
       {reportText}
       copied={reportCopied}
+      busy={reportBusy}
+      {error}
+      onRefresh={openReport}
       getReport={buildSupportReport}
       onCopy={copySupportReport}
-      onClose={() => (reportOpen = false)}
+      onClose={() => { reportOpen = false; error = null; }}
     />
 
     <UpdateDialog
-      open={updater.open}
+      open={updater.open && !$testStopping}
       info={updater.info}
       installing={updater.installing}
-      onClose={() => updater.postpone()}
+      {error}
+      onClose={() => { updater.postpone(); if (!updater.open) error = null; }}
       onOpenRelease={() => updater.openRelease()}
       onOpenPortable={() => updater.openPortableDownload()}
       onInstall={() => updater.install()}
@@ -697,6 +714,8 @@
     <TestTargetEditorDialog
       open={networkTest.targetEditorOpen}
       targets={networkTest.targetEditorTargets}
+      validationError={networkTest.targetEditorError}
+      busy={networkTest.targetEditorBusy}
       customService={networkTest.customTargetService}
       customName={networkTest.customTargetName}
       customValue={networkTest.customTargetValue}
@@ -713,19 +732,35 @@
 
     <MinimizeChoiceDialog
       open={minimizeChoiceOpen}
+      {error}
       remember={minimizeRememberChoice}
       onRememberChange={(value) => (minimizeRememberChoice = value)}
       onChoose={chooseMinimizeBehavior}
-      onClose={() => (minimizeChoiceOpen = false)}
+      onClose={() => { minimizeChoiceOpen = false; error = null; }}
     />
 
     <ConflictDialog
       conflicts={conflictApps}
-      onCancel={() => (conflictApps = [])}
-      onIgnore={() => runAction(startProfileIgnoringConflicts)}
-      onKillAndStart={() => runAction(killConflictsAndStart)}
+      {error}
+      {busy}
+      onCancel={() => { conflictApps = []; error = null; }}
+      onIgnore={() => continueConflictStart(startProfileIgnoringConflicts)}
+      onKillAndStart={() => continueConflictStart(killConflictsAndStart)}
     />
 
-    <TestDetailsDialog result={networkTest.details} onClose={() => (networkTest.details = null)} />
+    <TestDetailsDialog
+      result={networkTest.details}
+      {error}
+      {busy}
+      applyDisabled={serviceConfigLocked || !(networkTest.details && matchesCurrentPreset(networkTest.details))}
+      onUse={async (result) => {
+        await runAction(async () => {
+          await useRecommendedPreset(result.presetId);
+          networkTest.details = null;
+        });
+      }}
+      onClose={() => { networkTest.details = null; error = null; }}
+    />
+    {#if $testStopping}<TestStopDialog />{/if}
   </section>
 </main>

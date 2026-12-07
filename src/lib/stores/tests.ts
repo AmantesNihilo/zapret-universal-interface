@@ -1,4 +1,4 @@
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
 import { commands } from "$lib/api/commands";
 import {
   onTestAborted,
@@ -19,6 +19,7 @@ const MAX_STORED_RESULTS = 100;
 export const testResults = writable<TestResult[]>([]);
 export const testRunning = writable(false);
 export const testStopping = writable(false);
+export const testCancelled = writable(false);
 export const currentTestId = writable<string | null>(null);
 export const currentPresetName = writable<string | null>(null);
 export const currentTargets = writable<TestTargetResult[]>([]);
@@ -46,9 +47,10 @@ export async function bindTestEvents() {
     testRunning.set(true);
     testStopping.set(false);
     testAbortReason.set(null);
+    testCancelled.set(false);
   });
   const unlistenStopping = await onTestStopping(() => {
-    testStopping.set(true);
+    if (get(testRunning)) testStopping.set(true);
   });
   const unlistenPresetStarted = await onTestPresetStarted((preset) => {
     currentPresetName.set(preset.name);
@@ -86,6 +88,7 @@ export async function bindTestEvents() {
     batchRecommendations.set([]);
   });
   const unlistenCancelled = await onTestCancelled(() => {
+    testCancelled.set(true);
     testRunning.set(false);
     testStopping.set(false);
     currentTestId.set(null);
@@ -135,6 +138,7 @@ export async function runSelectedPresetTests(presetIds: string[]) {
 }
 
 export async function cancelPresetTest() {
+  if (!get(testRunning) || get(testStopping)) return;
   testStopping.set(true);
   try {
     await commands.cancelPresetTest();

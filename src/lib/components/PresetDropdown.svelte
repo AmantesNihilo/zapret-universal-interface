@@ -1,5 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { fade, fly } from "svelte/transition";
+  import { quintOut } from "svelte/easing";
+  import { motionDuration } from "$lib/uiActivity";
+  import { getDropdownPlacement } from "$lib/shared/ui/dropdownPlacement";
   import { Check, ChevronDown, Search } from "@lucide/svelte";
   import type { Preset } from "$lib/api/types";
   import { t } from "$lib/stores/i18n";
@@ -21,6 +25,7 @@
   } = $props();
 
   let open = $state(false);
+  let placement = $state<{ upward: boolean; space: number }>();
   let query = $state("");
   let root: HTMLDivElement;
 
@@ -65,14 +70,17 @@
   }
 </script>
 
-<div class="preset-dropdown" bind:this={root}>
+<div class="preset-dropdown" class:opens-up={placement?.upward} style:--dropdown-space={placement ? placement.space + "px" : undefined} bind:this={root}>
   <button
     class:open
     class="preset-dropdown-button"
     type="button"
     disabled={disabled}
     aria-expanded={open}
-    onclick={() => (open = !open)}
+    onclick={(event) => {
+      if (!open) placement = getDropdownPlacement(event.currentTarget);
+      open = !open;
+    }}
   >
     <span>
       <strong>{selected?.name ?? placeholder ?? $t("presets.notSelected")}</strong>
@@ -84,7 +92,7 @@
   </button>
 
   {#if open}
-    <div class="preset-dropdown-menu">
+    <div class="preset-dropdown-menu" in:fly={{ y: placement?.upward ? 4 : -4, duration: motionDuration(175), easing: quintOut }} out:fade={{ duration: motionDuration(110) }}>
       <label class="preset-dropdown-search">
         <Search size={15} />
         <input

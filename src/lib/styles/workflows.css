@@ -1,0 +1,163 @@
+/* Desktop workflows share the window palette and native focus handling. */
+.zui-redesign .desktop-dialog {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  margin: auto;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  color: var(--text);
+  background: var(--window);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 54px #0005;
+}
+.desktop-dialog::backdrop { background: #0008; }
+.zui-redesign .desktop-dialog:not([open]) { display: none; }
+.zui-redesign .desktop-dialog.workflow-dialog { padding: 0; }
+.desktop-dialog:is(.test-selection-panel, .target-editor-panel) { height: min(640px, calc(100dvh - 32px)); }
+.desktop-dialog .dialog-header { padding: 16px 18px 13px; background: var(--panel); }
+.desktop-dialog .dialog-header h3 { font-size: 21px; overflow-wrap: anywhere; }
+.desktop-dialog .dialog-footer { display: grid; justify-content: stretch; gap: 8px; background: var(--panel); }
+.desktop-dialog .modal-action-row { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.desktop-dialog :is(.test-preset-picker, .target-editor-list) { padding: 3px; }
+.desktop-dialog .test-preset-picker > button { min-height: 50px; }
+.desktop-dialog .test-preset-picker strong { overflow-wrap: anywhere; }
+.desktop-dialog .test-preset-picker > button.active:hover { background: var(--accent-soft); }
+.zui-redesign .test-board-rows li > span:first-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.workflow-empty { padding: 14px; border: 1px dashed var(--line); border-radius: var(--radius-small); }
+.desktop-dialog .target-editor-list { max-height: 46vh; }
+.desktop-dialog .target-editor-list article { background: var(--tile); }
+.desktop-dialog .target-editor-list article small { overflow-wrap: anywhere; white-space: normal; }
+.desktop-dialog .custom-target-form {
+  margin-top: 12px;
+  padding: 13px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-small);
+  background: var(--tile);
+}
+.desktop-dialog :is(.workflow-error, .update-install-status) {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-small);
+  background: var(--error-bg);
+  color: var(--error-ink);
+  overflow-wrap: anywhere;
+}
+.desktop-dialog .update-install-status { background: var(--accent-faint); color: var(--text); }
+.zui-redesign .desktop-dialog.test-details-panel { padding: 0; gap: 0; }
+.test-details-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.zui-redesign .desktop-dialog .test-details-head { background: var(--panel); padding: 12px 16px; }
+.desktop-dialog .test-details-head h3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.desktop-dialog :is(.test-details-overview, .test-details-meta) { margin: 0; }
+.desktop-dialog .test-details-score :is(strong, span, small) { white-space: normal; overflow-wrap: anywhere; }
+.zui-redesign .desktop-dialog .test-details-list { padding: 0; min-height: 0; overflow: visible; }
+.desktop-dialog .test-service-card { padding: 13px; gap: 10px; }
+.desktop-dialog .capability-matrix > div { border-radius: 10px; }
+.desktop-dialog .capability-matrix .passed { background: var(--success-bg); }
+.desktop-dialog .capability-matrix .failed { background: var(--error-bg); }
+.desktop-dialog .capability-matrix .inconclusive { background: var(--warning-bg); }
+.desktop-dialog .capability-matrix span { white-space: normal; }
+.desktop-dialog .probe-steps { padding: 7px 10px; border-radius: 10px; background: var(--tile); }
+.desktop-dialog .probe-steps small { white-space: normal; overflow-wrap: anywhere; }
+.desktop-dialog .baseline-probe { border: 1px solid var(--line-soft); border-radius: 10px; padding: 7px 9px; }
+.desktop-dialog .test-details-scroll:focus-visible { outline-offset: -3px; }
+.zui-redesign .desktop-dialog:is(.update-panel, .conflict-panel, .minimize-choice-panel) { overflow: auto; }
+.desktop-dialog :is(.update-summary, .update-assets, .update-notes, .conflict-row) { overflow-wrap: anywhere; }
+.desktop-dialog .conflict-heading { display: flex; align-items: flex-start; gap: 12px; }
+.workflow-warning-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: var(--warning-ink);
+  background: var(--warning-bg);
+}
+.desktop-dialog .conflict-actions > .primary-button { color: var(--warning-ink); background: var(--warning-bg); }
+.desktop-dialog .conflict-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.desktop-dialog .minimize-choice-grid { padding: 16px; }
+.desktop-dialog .minimize-choice-grid > button { background: var(--tile); border-radius: 15px; }
+.desktop-dialog .minimize-choice-grid > button:hover { background: var(--hero); }
+.desktop-dialog .minimize-choice-icon { background: var(--accent-faint); color: var(--text); }
+.desktop-dialog .report-privacy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-small);
+  background: var(--accent-faint);
+  color: var(--text);
+}
+.report-privacy svg { flex: none; }
+.desktop-dialog.report-panel {
+  grid-template-rows: auto auto minmax(100px, 1fr) auto;
+  overflow: auto;
+}
+.desktop-dialog.report-panel textarea { width: 100%; min-height: 100px; padding: 12px; }
+.notification-region { display: grid; gap: 8px; }
+.zui-redesign .app-notification { border-radius: 16px; padding: 10px; backdrop-filter: none; }
+.zui-redesign .notification-error { background: var(--error-bg); border-color: color-mix(in srgb, var(--error-ink) 40%, var(--line)); }
+.zui-redesign .notification-warning { background: var(--warning-bg); border-color: color-mix(in srgb, var(--warning-ink) 40%, var(--line)); }
+.zui-redesign .notification-content p { font-size: 12px; }
+.preset-current-card { display: grid; gap: 4px; padding: 10px; background: var(--hero); border-radius: var(--radius-small); overflow-wrap: anywhere; }
+.preset-current-card small { color: var(--muted); }
+.zui-redesign .preset-manager .preset-row { background: var(--tile); }
+.zui-redesign .preset-manager .preset-row.selected { background: var(--accent-faint); border-color: color-mix(in srgb, var(--accent) 58%, var(--line)); }
+.zui-redesign .preset-manager .preset-name { min-width: 0; }
+.zui-redesign .preset-manager .preset-name strong { overflow-wrap: anywhere; white-space: normal; }
+.zui-redesign .preset-manager .icon-button[aria-pressed="true"] { background: var(--accent-soft); color: var(--link); }
+.zui-redesign .custom-roots-card { background: var(--tile); }
+.zui-redesign .custom-root-path span { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  .zui-redesign .desktop-dialog .test-details-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .desktop-dialog .test-details-overview.with-baseline { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zui-redesign .desktop-dialog { animation: none; }
+}
+
+.target-editor-group { display: grid; gap: 6px; }
+.target-editor-group h4 { margin: 4px 0 2px; color: var(--muted); overflow-wrap: anywhere; }
+.zui-redesign .telegram-dialog { padding: 0; overflow: hidden; }
+.zui-redesign .telegram-dialog form { max-height: calc(100dvh - 38px); grid-template-rows: auto minmax(0, 1fr) auto; gap: 0; }
+.telegram-dialog form > .section-title-row { padding: 14px 16px; border-bottom: 1px solid var(--line-soft); background: var(--panel); }
+.telegram-dialog-body { padding: 14px 16px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.zui-redesign .telegram-dialog .redesign-dialog-actions { padding: 10px 16px; background: var(--panel); }
+.zui-redesign .telegram-dialog [role="alert"] { padding: 8px 16px; background: var(--error-bg); }
+.telegram-dialog form:has(> [role="alert"]) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.desktop-dialog.report-panel:has(> .workflow-error) { grid-template-rows: auto auto minmax(100px, 1fr) auto auto; }
+
+.desktop-dialog .test-details-error { margin: 0 12px 8px; }
+
+.zui-redesign .desktop-dialog.test-stop-dialog {
+  width: min(352px, calc(100vw - 32px));
+  padding: 24px 22px;
+  border-radius: 24px;
+  background: var(--panel);
+  text-align: center;
+}
+
+.zui-redesign .test-stop-dialog:focus { outline: none; }

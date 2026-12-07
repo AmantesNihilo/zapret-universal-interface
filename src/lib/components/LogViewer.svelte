@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { LogLine } from "$lib/api/types";
+  import { settings } from "$lib/stores/settings";
   import { t } from "$lib/stores/i18n";
 
   let {
@@ -13,7 +14,8 @@
   function formatTimestamp(value: string) {
     const seconds = Number(value);
     if (!Number.isFinite(seconds) || seconds <= 0) return value;
-    return new Date(seconds * 1000).toLocaleTimeString([], {
+    return new Date(seconds * 1000).toLocaleTimeString($settings.language === "ru" ? "ru-RU" : "en-GB", {
+      hourCycle: "h23",
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit"

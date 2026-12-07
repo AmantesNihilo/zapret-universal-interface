@@ -1,7 +1,10 @@
+use crate::models::{AppState, ServiceState};
 use crate::state::RuntimeState;
 use crate::webview_memory::{self, MemoryMode};
 use crate::{logging, services};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use tauri::image::Image;
 use tauri::menu::MenuBuilder;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Emitter, Manager, WindowEvent};
@@ -11,6 +14,46 @@ const MENU_TURN_ON: &str = "tray_turn_on";
 const MENU_TURN_OFF: &str = "tray_turn_off";
 const MENU_SETTINGS: &str = "tray_settings";
 const MENU_QUIT: &str = "tray_quit";
+
+static TRAY_IS_ACTIVE: AtomicBool = AtomicBool::new(false);
+static ACTIVE_ICON: OnceLock<Image<'static>> = OnceLock::new();
+static INACTIVE_ICON: OnceLock<Image<'static>> = OnceLock::new();
+
+fn has_running_service(state: &AppState) -> bool {
+    state.zapret.state == ServiceState::Running || state.tg_ws.state == ServiceState::Running
+}
+
+fn logo(active: bool) -> Image<'static> {
+    if active {
+        ACTIVE_ICON
+            .get_or_init(|| tauri::include_image!("icons/tray-active.png"))
+            .clone()
+    } else {
+        INACTIVE_ICON
+            .get_or_init(|| tauri::include_image!("icons/tray-inactive.png"))
+            .clone()
+    }
+}
+
+pub fn sync_icon(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let active = has_running_service(
+            &handle
+                .state::<Mutex<RuntimeState>>()
+                .lock()
+                .unwrap()
+                .app_state,
+        );
+        if active != TRAY_IS_ACTIVE.load(Ordering::Relaxed) {
+            if let Some(tray) = handle.tray_by_id("main") {
+                if tray.set_icon(Some(logo(active))).is_ok() {
+                    TRAY_IS_ACTIVE.store(active, Ordering::Relaxed);
+                }
+            }
+        }
+    });
+}
 
 pub fn setup(app: &mut App, language: &str) -> tauri::Result<()> {
     let labels = TrayLabels::new(language);
@@ -24,7 +67,9 @@ pub fn setup(app: &mut App, language: &str) -> tauri::Result<()> {
         .text(MENU_QUIT, labels.quit)
         .build()?;
 
-    let mut tray_builder = TrayIconBuilder::with_id("main")
+    let active = has_running_service(&app.state::<Mutex<RuntimeState>>().lock().unwrap().app_state);
+    TrayIconBuilder::with_id("main")
+        .icon(logo(active))
         .menu(&menu)
         .tooltip(labels.tooltip)
         .show_menu_on_left_click(false)
@@ -43,12 +88,9 @@ pub fn setup(app: &mut App, language: &str) -> tauri::Result<()> {
             ) {
                 show_main_window(tray.app_handle());
             }
-        });
-
-    if let Some(icon) = app.default_window_icon().cloned() {
-        tray_builder = tray_builder.icon(icon);
-    }
-    tray_builder.build(app)?;
+        })
+        .build(app)?;
+    TRAY_IS_ACTIVE.store(active, Ordering::Relaxed);
 
     if let Some(window) = app.get_webview_window("main") {
         let handle = app.handle().clone();

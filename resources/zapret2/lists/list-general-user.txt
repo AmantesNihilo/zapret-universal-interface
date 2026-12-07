@@ -1,2 +1,2 @@
-# Пользовательские домены для обхода. Не оставляйте файл пустым.
+# Never leave this file empty
 domain.example.abc

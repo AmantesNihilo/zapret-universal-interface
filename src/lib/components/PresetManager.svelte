@@ -26,15 +26,15 @@
 
 <div class="preset-manager">
   {#if visible.length === 0}
-    <p class="muted-text">{$t("presets.noMatch")}</p>
+    <p class="muted-text workflow-empty">{$t("presets.noMatch")}</p>
   {:else}
-    {#each visible as preset}
+    {#each visible as preset (preset.id)}
       <article class:selected={preset.id === selectedId} class:hidden={preset.hidden} class="preset-row">
-        <button class="preset-name" type="button" onclick={() => onSelect(preset)}>
+        <button class="preset-name" type="button" aria-pressed={preset.id === selectedId} onclick={() => onSelect(preset)}>
           <strong>{preset.name}</strong>
           <span>{preset.relativePath}</span>
         </button>
-        <button class:active={preset.favorite} class="icon-button" type="button" title={$t("common.favorite")} onclick={() => onFavorite(preset)}>
+        <button class:active={preset.favorite} class="icon-button" type="button" aria-pressed={preset.favorite} title={$t("common.favorite")} onclick={() => onFavorite(preset)}>
           <Star size={15} />
         </button>
         <button class="icon-button" type="button" title={preset.hidden ? $t("common.unhide") : $t("common.hide")} onclick={() => onHidden(preset)}>

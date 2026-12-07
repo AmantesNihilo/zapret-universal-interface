@@ -1506,6 +1506,9 @@ fn preset_version_from_path(path: &str) -> String {
         .split('/')
         .filter(|part| !part.is_empty())
         .collect();
+    if parts.first() == Some(&"zapret2") {
+        return format!("Flowseal {}", crate::flowseal::ZAPRET2_VERSION);
+    }
     if parts.len() >= 2 {
         return format!("{}/{}", parts[0], parts[1]);
     }

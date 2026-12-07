@@ -13,6 +13,20 @@ $zapret2 = Join-Path $ProjectRoot 'resources\zapret2'
 $manifest = Get-Content (Join-Path $zapret2 'manifest.json') -Raw | ConvertFrom-Json
 $presets = @(Get-ChildItem (Join-Path $zapret2 'presets') -File -Filter '*.txt')
 $binFiles = @(Get-ChildItem (Join-Path $zapret2 'bin') -File)
+$winws2 = Join-Path $zapret2 'exe/winws2.exe'
+Assert-True ((Get-FileHash -LiteralPath $winws2).Hash -eq $manifest.winws2Sha256) "Zapret 2 executable hash mismatch"
+foreach ($userFile in $manifest.preservedUserFiles) {
+    Assert-True (Test-Path -LiteralPath (Join-Path $zapret2 $userFile)) "Missing Zapret 2 user list: $userFile"
+}
+$youtubeModes = Get-Content -LiteralPath (Join-Path $zapret2 'youtube-ws.json') -Raw | ConvertFrom-Json
+foreach ($mode in @('disabled', 'ws-fake', 'ws-disorder', 'ws-disorder2')) {
+    Assert-True ($null -ne $youtubeModes.PSObject.Properties[$mode]) "Missing YouTube WS mode: $mode"
+    foreach ($option in $youtubeModes.$mode.options) {
+        if ($option -match '^--lua-init=@(.+)$') {
+            Assert-True (Test-Path -LiteralPath (Join-Path $zapret2 $Matches[1])) "Missing YouTube WS Lua file: $($Matches[1])"
+        }
+    }
+}
 
 Assert-True ($presets.Count -eq [int]$manifest.presetCount) "Zapret 2 preset count mismatch: disk=$($presets.Count), manifest=$($manifest.presetCount)"
 Assert-True ($binFiles.Count -eq [int]$manifest.bundledFakeFileCount) "Zapret 2 bin count mismatch: disk=$($binFiles.Count), manifest=$($manifest.bundledFakeFileCount)"
@@ -30,7 +44,12 @@ $missing = @($references | Where-Object {
 })
 Assert-True ($missing.Count -eq 0) "Missing Zapret 2 resources: $($missing -join ', ')"
 
-$flowseal = Join-Path $ProjectRoot 'resources\zapret\flowseal\1.10.2'
+$flowsealRoot = Join-Path $ProjectRoot 'resources\zapret\flowseal'
+$bundles = @(Get-ChildItem -LiteralPath $flowsealRoot -Directory | Where-Object {
+    Test-Path -LiteralPath (Join-Path $_.FullName 'zui-manifest.json')
+})
+Assert-True ($bundles.Count -eq 1) "Expected one bundled Flowseal Classic release, found $($bundles.Count)"
+$flowseal = $bundles[0].FullName
 $flowManifest = Get-Content (Join-Path $flowseal 'zui-manifest.json') -Raw | ConvertFrom-Json
 $flowPresets = @(Get-ChildItem $flowseal -File -Filter 'general*.bat')
 Assert-True ($flowPresets.Count -eq [int]$flowManifest.presetCount) "Flowseal preset count mismatch: disk=$($flowPresets.Count), manifest=$($flowManifest.presetCount)"

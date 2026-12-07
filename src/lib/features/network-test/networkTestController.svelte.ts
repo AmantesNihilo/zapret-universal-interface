@@ -21,11 +21,14 @@ interface NetworkTestControllerOptions {
 }
 
 export class NetworkTestController {
+  launching = $state(false);
   details = $state<TestResult | null>(null);
   selectionOpen = $state(false);
   selectionSearch = $state("");
   selectedPresetIds = $state<string[]>([]);
   targetEditorOpen = $state(false);
+  targetEditorError = $state<string | null>(null);
+  targetEditorBusy = $state(false);
   targetEditorTargets = $state<TestTargetConfig[]>([]);
   defaultTargets = $state<TestTargetConfig[]>([]);
   customTargetService = $state("Custom");
@@ -33,7 +36,6 @@ export class NetworkTestController {
   customTargetValue = $state("");
   realityExpanded = $state(false);
   targetsExpanded = $state(false);
-  resultsExpanded = $state(true);
 
   constructor(private readonly options: NetworkTestControllerOptions) {}
 
@@ -45,7 +47,7 @@ export class NetworkTestController {
       this.options.setError(get(t)("test.noExecutable"));
       return;
     }
-    await this.options.runAction(async () => runAllPresetTest(candidates));
+    await this.launch(() => runAllPresetTest(candidates));
   }
 
   openSelection(activeProfile: Profile | null) {
@@ -68,7 +70,17 @@ export class NetworkTestController {
       return;
     }
     this.selectionOpen = false;
-    await this.options.runAction(async () => runSelectedPresetTests(this.selectedPresetIds));
+    await this.launch(() => runSelectedPresetTests(this.selectedPresetIds));
+  }
+
+  private async launch(action: () => Promise<void>) {
+    if (this.launching || get(testRunning) || get(testStopping)) return;
+    this.launching = true;
+    try {
+      await this.options.runAction(action);
+    } finally {
+      this.launching = false;
+    }
   }
 
   async stop() {
@@ -103,14 +115,15 @@ export class NetworkTestController {
     });
     if (!path || Array.isArray(path)) return;
     await this.options.runAction(async () => {
-      const results = await importTestResults(path);
-      if (results.length > 0) this.resultsExpanded = true;
+      await importTestResults(path);
     });
   }
 
   async resetTargets() {
-    await this.options.updateSettings({ testTargets: [] });
-    this.targetEditorTargets = this.defaultTargets.map((target) => ({ ...target }));
+    await this.editTargets(async () => {
+      await this.options.updateSettings({ testTargets: [] });
+      this.targetEditorTargets = this.defaultTargets.map((target) => ({ ...target }));
+    });
   }
 
   openTargetEditor(targets: TestTargetConfig[]) {
@@ -118,6 +131,7 @@ export class NetworkTestController {
     this.customTargetService = "Custom";
     this.customTargetName = "";
     this.customTargetValue = "";
+    this.targetEditorError = null;
     this.targetEditorOpen = true;
   }
 
@@ -132,10 +146,11 @@ export class NetworkTestController {
   }
 
   async addEditorTarget() {
+    if (this.targetEditorBusy) return;
     const name = this.customTargetName.trim();
     const value = this.customTargetValue.trim();
     if (!name) {
-      this.options.setError(get(t)("test.invalidTarget"));
+      this.targetEditorError = get(t)("test.invalidTarget");
       return;
     }
     const target = {
@@ -144,20 +159,32 @@ export class NetworkTestController {
       value,
       enabled: true
     };
-    try {
+    await this.editTargets(async () => {
       await commands.validateTestTargets([target]);
       this.targetEditorTargets = [...this.targetEditorTargets, target];
-    } catch (caught) {
-      this.options.setError(String(caught));
-      return;
-    }
-    this.customTargetName = "";
-    this.customTargetValue = "";
+      this.customTargetName = "";
+      this.customTargetValue = "";
+    });
   }
 
   async saveTargetEditor() {
-    await commands.validateTestTargets(this.targetEditorTargets);
-    await this.options.updateSettings({ testTargets: this.targetEditorTargets });
-    this.targetEditorOpen = false;
+    await this.editTargets(async () => {
+      await commands.validateTestTargets(this.targetEditorTargets);
+      await this.options.updateSettings({ testTargets: this.targetEditorTargets });
+      this.targetEditorOpen = false;
+    });
+  }
+
+  private async editTargets(action: () => Promise<void>) {
+    if (this.targetEditorBusy) return;
+    this.targetEditorBusy = true;
+    this.targetEditorError = null;
+    try {
+      await action();
+    } catch (caught) {
+      this.targetEditorError = String(caught);
+    } finally {
+      this.targetEditorBusy = false;
+    }
   }
 }

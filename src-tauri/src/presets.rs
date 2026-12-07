@@ -118,7 +118,12 @@ fn visit_classic_dir(root: &Path, dir: &Path, presets: &mut Vec<Preset>) -> Resu
         let entry = entry.map_err(|error| error.to_string())?;
         let path = entry.path();
         if path.is_dir() {
-            if !is_service_dir(&path) {
+            if root == paths::resources_zapret_dir() && path == root.join("flowseal") {
+                let current = path.join(crate::flowseal::CLASSIC_VERSION);
+                if current.is_dir() {
+                    visit_classic_dir(root, &current, presets)?;
+                }
+            } else if !is_service_dir(&path) {
                 visit_classic_dir(root, &path, presets)?;
             }
             continue;
@@ -142,6 +147,8 @@ fn visit_classic_dir(root: &Path, dir: &Path, presets: &mut Vec<Preset>) -> Resu
                 relative_path: relative,
                 engine: ZapretEngine::Classic,
                 kind,
+                preset_version: crate::flowseal::is_bundled_classic(&path)
+                    .then(|| format!("flowseal/{}", crate::flowseal::CLASSIC_VERSION)),
                 favorite: false,
                 hidden: false,
             });
@@ -156,24 +163,25 @@ fn visit_zapret2_presets(root: &Path, presets: &mut Vec<Preset>) -> Result<(), S
         return Ok(());
     }
 
-    for entry in std::fs::read_dir(&preset_dir).map_err(|error| error.to_string())? {
-        let entry = entry.map_err(|error| error.to_string())?;
-        let path = entry.path();
-        if !path.is_file()
-            || !path
-                .extension()
-                .and_then(|value| value.to_str())
-                .map(|value| value.eq_ignore_ascii_case("txt"))
-                .unwrap_or(false)
-            || path
-                .file_name()
-                .and_then(|value| value.to_str())
-                .map(|value| value.starts_with('_'))
-                .unwrap_or(false)
+    let manifest =
+        std::fs::read_to_string(root.join("manifest.json")).map_err(|error| error.to_string())?;
+    let manifest: serde_json::Value =
+        serde_json::from_str(&manifest).map_err(|error| error.to_string())?;
+    let files = manifest["presetFiles"]
+        .as_array()
+        .ok_or("Missing Flowseal preset file list")?;
+    for file in files {
+        let file = file.as_str().ok_or("Invalid Flowseal preset filename")?;
+        let filename = Path::new(file);
+        if filename.file_name() != Some(filename.as_os_str())
+            || filename.extension().and_then(|ext| ext.to_str()) != Some("txt")
         {
-            continue;
+            return Err(format!("Invalid Flowseal preset filename: {file}"));
         }
-
+        let path = preset_dir.join(file);
+        if !path.is_file() {
+            return Err(format!("Missing Flowseal preset file: {file}"));
+        }
         let name = path
             .file_stem()
             .and_then(|value| value.to_str())
@@ -191,6 +199,7 @@ fn visit_zapret2_presets(root: &Path, presets: &mut Vec<Preset>) -> Result<(), S
             ),
             engine: ZapretEngine::Zapret2,
             kind: PresetKind::Config,
+            preset_version: Some(format!("Flowseal {}", crate::flowseal::ZAPRET2_VERSION)),
             favorite: false,
             hidden: false,
         });
@@ -371,7 +380,7 @@ mod tests {
     #[test]
     fn bundled_flowseal_ids_survive_version_directory_updates() {
         let old = Path::new(r"C:\ZUI\resources\zapret\flowseal\1.10.2\general.bat");
-        let new = Path::new(r"C:\ZUI\resources\zapret\flowseal\1.10.3\general.bat");
+        let new = Path::new(r"C:\ZUI\resources\zapret\flowseal\1.10.4\general.bat");
 
         assert_eq!(
             stable_id(ZapretEngine::Classic, old),
@@ -415,12 +424,8 @@ mod tests {
         assert!(zapret2
             .iter()
             .all(|preset| matches!(preset.kind, PresetKind::Config)));
-        assert_eq!(
-            zapret2
-                .iter()
-                .filter(|preset| preset.name.starts_with("KLD 1.0.6 -"))
-                .count(),
-            12
-        );
+        assert!(zapret2
+            .iter()
+            .all(|preset| preset.name.starts_with("Flowseal general")));
     }
 }

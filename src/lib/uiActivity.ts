@@ -17,3 +17,8 @@ export function bindUiActivity() {
     root.removeAttribute("data-ui-inactive");
   };
 }
+
+export function motionDuration(milliseconds: number): number {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return 0;
+  return document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : milliseconds;
+}

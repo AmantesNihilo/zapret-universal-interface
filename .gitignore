@@ -16,6 +16,7 @@ vite.config.ts.timestamp-*
 /src-tauri/gen/schemas/
 /.local-build-target/
 /.local-build-artifacts/
+/test-results/
 
 # Local runtime data
 /data/

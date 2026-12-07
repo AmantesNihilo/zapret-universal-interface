@@ -9,3 +9,7 @@ export function isExecutablePreset(preset: Preset) {
 export function testSessionId(result: TestResult) {
   return result.id.startsWith("batch-") ? result.id.replace(/-\d+$/, "") : result.id;
 }
+
+export function scoreTone(score: number): "success" | "warning" | "error" {
+  return score >= 70 ? "success" : score >= 35 ? "warning" : "error";
+}

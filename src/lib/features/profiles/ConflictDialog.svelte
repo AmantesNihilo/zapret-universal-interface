@@ -1,14 +1,20 @@
 <script lang="ts">
+  import DesktopDialog from "$lib/shared/ui/DesktopDialog.svelte";
+  import { AlertTriangle } from "@lucide/svelte";
   import type { ConflictProcess } from "$lib/api/types";
   import { t } from "$lib/stores/i18n";
 
   let {
     conflicts = [],
+    error = null,
+    busy = false,
     onCancel,
     onIgnore,
     onKillAndStart
   }: {
     conflicts?: ConflictProcess[];
+    error?: string | null;
+    busy?: boolean;
     onCancel: () => void;
     onIgnore: () => void | Promise<void>;
     onKillAndStart: () => void | Promise<void>;
@@ -16,31 +22,32 @@
 </script>
 
 {#if conflicts.length > 0}
-  <div class="conflict-overlay" role="presentation">
-    <div class="conflict-panel" role="dialog" aria-modal="true" aria-label={$t("conflicts.title")}>
-      <div>
-        <h3>{$t("conflicts.title")}</h3>
-        <p>{$t("conflicts.text")}</p>
+  <DesktopDialog variant="conflict-panel" label={$t("conflicts.title")} onClose={onCancel} backdropClose={false} {busy}>
+    <header class="conflict-heading">
+      <span class="workflow-warning-mark"><AlertTriangle size={20} /></span>
+      <div><h3>{$t("conflicts.title")}</h3>
+      <p>{$t("conflicts.text")}</p>
       </div>
-      <div class="conflict-list">
-        {#each conflicts as process}
-          <div class="conflict-row">
-            <strong>{process.image}</strong>
-            <span>PID {process.pid}{process.title ? ` - ${process.title}` : ""}</span>
-          </div>
-        {/each}
-      </div>
-      <div class="conflict-actions">
-        <button class="secondary-button" type="button" onclick={onCancel}>
-          {$t("common.cancel")}
-        </button>
-        <button class="secondary-button" type="button" onclick={onIgnore}>
-          {$t("common.ignore")}
-        </button>
-        <button class="primary-button" type="button" onclick={onKillAndStart}>
-          {$t("conflicts.killStart")}
-        </button>
-      </div>
+    </header>
+    <div class="conflict-list">
+      {#each conflicts as process (process.pid)}
+        <div class="conflict-row">
+          <strong>{process.image}</strong>
+          <span>PID {process.pid}{process.title ? ` - ${process.title}` : ""}</span>
+        </div>
+      {/each}
     </div>
-  </div>
+    {#if error}<p class="workflow-error" role="alert">{error}</p>{/if}
+    <div class="conflict-actions">
+      <button class="secondary-button" type="button" disabled={busy} onclick={onCancel}>
+        {$t("common.cancel")}
+      </button>
+      <button class="secondary-button" type="button" disabled={busy} onclick={onIgnore}>
+        {$t("common.ignore")}
+      </button>
+      <button class="primary-button" type="button" disabled={busy} onclick={onKillAndStart}>
+        {$t("conflicts.killStart")}
+      </button>
+    </div>
+  </DesktopDialog>
 {/if}

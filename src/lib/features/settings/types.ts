@@ -1,1 +1,1 @@
-export type SettingsTab = "general" | "services" | "test" | "presets" | "diagnostics";
+export type SettingsTab = "general" | "zapret" | "telegram";

@@ -1,6 +1,3 @@
-Icon "${__FILEDIR__}\icons\icon.ico"
-UninstallIcon "${__FILEDIR__}\icons\icon.ico"
-
 !macro ZUI_STOP_RUNNING_APP
   DetailPrint "Stopping running ZUI instance..."
   nsExec::ExecToLog 'taskkill /IM zui.exe /T'

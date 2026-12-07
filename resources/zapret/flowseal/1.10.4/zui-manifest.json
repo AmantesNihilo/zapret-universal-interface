@@ -1,0 +1,14 @@
+{
+  "source": "Flowseal/zapret-discord-youtube",
+  "version": "1.10.4",
+  "tag": "1.10.4",
+  "commit": "176f56dc3f11ce5915c26abcdde903f93d835b64",
+  "releasePublishedAt": "2026-10-20T04:44:59Z",
+  "archiveSha256": "291af673bd0238506f9548e0e94ca0abf244000f4c9a06960544fb01c5f97b34",
+  "presetCount": 22,
+  "preservedUserFiles": [
+    "lists/ipset-exclude-user.txt",
+    "lists/list-exclude-user.txt",
+    "lists/list-general-user.txt"
+  ]
+}

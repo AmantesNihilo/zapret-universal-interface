@@ -1,6 +1,7 @@
 mod commands;
 mod conflicts;
 mod diagnostics;
+mod flowseal;
 mod json_storage;
 mod logging;
 mod models;
@@ -40,6 +41,7 @@ pub fn run() {
             get_app_state,
             get_app_version,
             get_settings,
+            get_flowseal_fake_files,
             save_settings,
             get_profiles,
             save_profile,

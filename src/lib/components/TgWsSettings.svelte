@@ -1,24 +1,42 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import { Check, ChevronDown, FlaskConical, RotateCw, X } from "@lucide/svelte";
   import { commands } from "$lib/api/commands";
-  import type { Profile, TgWsConnectivityReport } from "$lib/api/types";
+  import type { Profile, TgWsConnectivityKind } from "$lib/api/types";
+  import type { ProfilePatch } from "$lib/features/profiles/model";
+  import type { ConnectivityTestState } from "$lib/features/telegram/connectivity";
+  import IntegerField from "$lib/shared/ui/IntegerField.svelte";
   import { t } from "$lib/stores/i18n";
 
   let {
     profile,
+    group = "all",
     locked = false,
     secretPreview,
     onUpdate
   } = $props<{
     profile: Profile;
+    group?: "all" | "connection" | "routes" | "transport" | "advanced";
     locked?: boolean;
     secretPreview: string;
-    onUpdate: (patch: Partial<Profile>) => void | Promise<void>;
+    onUpdate: (patch: ProfilePatch) => void | Promise<void>;
   }>();
 
-  let testKind = $state<"cfProxy" | "cfWorker" | null>(null);
-  let testReport = $state<TgWsConnectivityReport | null>(null);
-  let testError = $state<string | null>(null);
+  let testState = $state<ConnectivityTestState>({ status: "idle" });
+  let attempt = 0;
+  let testedProfile: Profile | undefined;
+
+  $effect(() => {
+    const current = profile;
+    untrack(() => {
+      if (current !== testedProfile) {
+        testedProfile = current;
+        attempt++;
+        testState = { status: "idle" };
+      }
+    });
+  });
+  onDestroy(() => { attempt++; });
 
   function splitLines(value: string): string[] {
     return value
@@ -33,23 +51,26 @@
     onUpdate({ tgWsSecret: Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("") });
   }
 
-  async function runConnectivityTest(kind: "cfProxy" | "cfWorker") {
-    testKind = kind;
-    testReport = null;
-    testError = null;
+  async function runConnectivityTest(kind: TgWsConnectivityKind) {
+    if (testState.status === "loading") return;
+    const current = ++attempt;
+    testState = { status: "loading", kind };
     try {
-      testReport = kind === "cfProxy"
+      const report = kind === "cfProxy"
         ? await commands.testTgWsCfProxy(profile)
         : await commands.testTgWsCfWorker(profile);
-    } catch (caught) {
-      testError = String(caught);
-    } finally {
-      testKind = null;
+      if (current !== attempt) return;
+      if (report.kind !== kind) throw new Error($t("tg.testUnexpectedKind"));
+      testState = { status: "success", report };
+    } catch (caught: unknown) {
+      if (current !== attempt) return;
+      testState = { status: "error", message: caught instanceof Error ? caught.message : String(caught) };
     }
   }
 </script>
 
 <section class="tg-settings">
+  {#if group === "all"}
   <div class="section-title">
     <div>
       <h3>tg-ws</h3>
@@ -65,7 +86,9 @@
       {$t("tg.enablePower")}
     </label>
   </div>
+  {/if}
 
+  {#if group === "all" || group === "connection"}
   <fieldset disabled={locked}>
     <legend>{$t("tg.connection")}</legend>
     <div class="form-row connection-row">
@@ -78,12 +101,14 @@
       </label>
       <label class="port-field">
         {$t("tg.port")}
-        <input
-          type="number"
-          min="1"
-          max="65535"
+        <IntegerField
+          min={1}
+          max={65535}
           value={profile.tgWsPort}
-          oninput={(event) => onUpdate({ tgWsPort: Number(event.currentTarget.value) })}
+          label={$t("tg.port")}
+          resetKey={profile.id}
+          disabled={locked}
+          onCommit={(value) => onUpdate({ tgWsPort: value })}
         />
       </label>
     </div>
@@ -103,7 +128,9 @@
       <small class="field-hint">{$t("tg.secretLinkHint")}: <code>{secretPreview}</code></small>
     </label>
   </fieldset>
+  {/if}
 
+  {#if group === "all" || group === "routes"}
   <fieldset disabled={locked}>
     <legend>{$t("tg.dcRoutes")}</legend>
     <label class="switch-row">
@@ -122,7 +149,9 @@
       ></textarea>
     </label>
   </fieldset>
+  {/if}
 
+  {#if group === "all" || group === "transport"}
   <fieldset>
     <legend>Cloudflare Proxy</legend>
     <div class="test-row">
@@ -138,10 +167,10 @@
       <button
         type="button"
         class="test-button"
-        disabled={testKind !== null || (profile.tgWsCfCustomEnabled && profile.tgWsCfDomains.length === 0)}
+        disabled={testState.status === "loading" || (profile.tgWsCfCustomEnabled && profile.tgWsCfDomains.length === 0)}
         onclick={() => runConnectivityTest("cfProxy")}
       >
-        {#if testKind === "cfProxy"}<span class="spin"><RotateCw size={16} /></span>{:else}<FlaskConical size={16} />{/if}
+        {#if testState.status === "loading" && testState.kind === "cfProxy"}<span class="spin"><RotateCw size={16} /></span>{:else}<FlaskConical size={16} />{/if}
         {$t("tg.test")}
       </button>
     </div>
@@ -189,10 +218,10 @@
       <button
         type="button"
         class="test-button"
-        disabled={testKind !== null || !(profile.tgWsCfWorkerDomain ?? "").trim()}
+        disabled={testState.status === "loading" || !(profile.tgWsCfWorkerDomain ?? "").trim()}
         onclick={() => runConnectivityTest("cfWorker")}
       >
-        {#if testKind === "cfWorker"}<span class="spin"><RotateCw size={16} /></span>{:else}<FlaskConical size={16} />{/if}
+        {#if testState.status === "loading" && testState.kind === "cfWorker"}<span class="spin"><RotateCw size={16} /></span>{:else}<FlaskConical size={16} />{/if}
         {$t("tg.test")}
       </button>
     </div>
@@ -209,24 +238,24 @@
     </label>
   </fieldset>
 
-  {#if testReport || testError}
-    <div class:error-result={Boolean(testError || (testReport && !testReport.allOk))} class="test-report">
+  {#if testState.status === "success" || testState.status === "error"}
+    <div class:error-result={testState.status === "error" || !testState.report.allOk} class="test-report">
       <div class="report-title">
-        {#if testError || !testReport?.allOk}<X size={17} />{:else}<Check size={17} />{/if}
+        {#if testState.status === "error" || !testState.report.allOk}<X size={17} />{:else}<Check size={17} />{/if}
         <strong>
-          {testError
+          {testState.status === "error"
             ? $t("tg.testFailed")
-            : testReport?.allOk
+            : testState.report.allOk
               ? $t("tg.testPassed")
               : $t("tg.testPartial")}
         </strong>
       </div>
-      {#if testError}
-        <p>{testError}</p>
-      {:else if testReport}
-        <p>{testReport.probes.filter((probe) => probe.ok).length}/{testReport.probes.length} {$t("tg.dcPassed")}</p>
+      {#if testState.status === "error"}
+        <p>{testState.message}</p>
+      {:else}
+        <p>{testState.report.probes.filter((probe) => probe.ok).length}/{testState.report.probes.length} {$t("tg.dcPassed")}</p>
         <div class="probe-grid">
-          {#each testReport.probes as probe}
+          {#each testState.report.probes as probe}
             <div class:failed={!probe.ok} class="probe-row" title={`${probe.target}\n${probe.detail}`}>
               <span>DC{probe.dc} · {probe.domain}</span>
               <strong>{probe.ok ? `${probe.latencyMs ?? 0} ms` : "FAIL"}</strong>
@@ -237,7 +266,10 @@
     </div>
   {/if}
 
-  <details class="advanced-panel">
+  {/if}
+
+  {#if group === "all" || group === "advanced"}
+  <details class="advanced-panel" open={group === "advanced"}>
     <summary>
       <span><ChevronDown class="summary-chevron" size={16} /> {$t("tg.advancedRouting")}</span>
     </summary>
@@ -268,37 +300,39 @@
       <div class="form-row">
         <label>
           {$t("tg.bufferKb")}
-          <input
-            type="number"
-            min="4"
-            max="16384"
+          <IntegerField
+            min={4}
+            max={16384}
             value={profile.tgWsBufKb}
+            label={$t("tg.bufferKb")}
+            resetKey={profile.id}
             disabled={locked}
-            oninput={(event) => onUpdate({ tgWsBufKb: Number(event.currentTarget.value) })}
+            onCommit={(value) => onUpdate({ tgWsBufKb: value })}
           />
         </label>
         <label>
           {$t("tg.poolSize")}
-          <input
-            type="number"
-            min="0"
-            max="64"
+          <IntegerField
+            min={0}
+            max={64}
             value={profile.tgWsPoolSize}
+            label={$t("tg.poolSize")}
+            resetKey={profile.id}
             disabled={locked}
-            oninput={(event) => onUpdate({ tgWsPoolSize: Number(event.currentTarget.value) })}
+            onCommit={(value) => onUpdate({ tgWsPoolSize: value })}
           />
         </label>
       </div>
       <label>
         {$t("tg.logMaxMb")}
-        <input
-          type="number"
-          min="1"
-          max="1024"
-          step="1"
+        <IntegerField
+          min={1}
+          max={1024}
           value={profile.tgWsLogMaxMb}
+          label={$t("tg.logMaxMb")}
+          resetKey={profile.id}
           disabled={locked}
-          oninput={(event) => onUpdate({ tgWsLogMaxMb: Number(event.currentTarget.value) })}
+          onCommit={(value) => onUpdate({ tgWsLogMaxMb: value })}
         />
       </label>
       <label class="switch-row">
@@ -340,6 +374,7 @@
       <small class="field-hint">{$t("tg.forceTestDcHint")}</small>
     </div>
   </details>
+  {/if}
 </section>
 
 <style>
@@ -347,7 +382,7 @@
   .section-title, .test-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
   .section-title h3 { margin-bottom: 3px; }
   .section-title p, .test-report p { margin: 0; color: var(--muted); font-size: 12px; }
-  fieldset { min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; display: grid; gap: 12px; }
+  fieldset { min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--tile); display: grid; gap: 12px; }
   fieldset:disabled { opacity: .65; }
   legend { padding: 0 7px; font-weight: 700; font-size: 13px; }
   label { min-width: 0; }
@@ -362,17 +397,19 @@
   .test-button { min-height: 36px; padding: 0 13px; font-weight: 700; }
   .icon-action:disabled, .test-button:disabled { opacity: .45; cursor: default; }
   .automatic-hint { margin: 0; }
-  .test-report { border: 1px solid color-mix(in srgb, #3dcc80 55%, var(--line)); background: color-mix(in srgb, #3dcc80 8%, transparent); border-radius: 14px; padding: 12px; display: grid; gap: 9px; }
-  .test-report.error-result { border-color: color-mix(in srgb, #ef6464 55%, var(--line)); background: color-mix(in srgb, #ef6464 8%, transparent); }
+  .test-report { border: 1px solid color-mix(in srgb, var(--success-ink) 37%, var(--line)); background: var(--success-bg); border-radius: 14px; padding: 12px; display: grid; gap: 9px; }
+  .test-report.error-result { border-color: color-mix(in srgb, var(--error-ink) 37%, var(--line)); background: var(--error-bg); }
   .report-title { display: flex; align-items: center; gap: 7px; }
   .probe-grid { display: grid; gap: 5px; max-height: 220px; overflow: auto; }
-  .probe-row { display: flex; justify-content: space-between; gap: 10px; padding: 7px 9px; border-radius: 8px; background: color-mix(in srgb, #3dcc80 9%, transparent); font-size: 12px; }
-  .probe-row.failed { background: color-mix(in srgb, #ef6464 10%, transparent); }
-  .probe-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .probe-row { display: flex; justify-content: space-between; gap: 10px; padding: 7px 9px; border-radius: 8px; background: var(--tile); color: var(--success-ink); font-size: 12px; }
+  .probe-row.failed { background: var(--error-bg); color: var(--error-ink); }
+  .probe-row span { min-width: 0; overflow-wrap: anywhere; }
   .advanced-content { display: grid; gap: 12px; padding-top: 12px; }
   code { overflow-wrap: anywhere; }
   .spin { display: inline-flex; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  :global(html[data-ui-inactive]) .spin { animation-play-state: paused; }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   @media (max-width: 560px) {
     .section-title { align-items: flex-start; flex-direction: column; }
     .connection-row { grid-template-columns: minmax(0, 1fr) 108px; }

@@ -65,7 +65,7 @@
             <span>{$settings.customPresetRoots.length}</span>
           </div>
           <div class="custom-roots-list">
-            {#each $settings.customPresetRoots as root}
+            {#each $settings.customPresetRoots as root (root)}
               <article class="custom-root-row">
                 <button class="custom-root-path" type="button" onclick={() => onOpenPath(root)}>
                   <FolderOpen size={15} />
@@ -80,6 +80,11 @@
         </div>
       {/if}
       {#if selectedPreset}
+        <div class="preset-current-card">
+          <small>{$t("settings.presets")}</small>
+          <strong>{selectedPreset.name}</strong>
+          <small>{selectedPreset.relativePath}</small>
+        </div>
         <button class="secondary-button" type="button" onclick={() => onRevealPreset(selectedPreset)}>
           <FolderOpen size={16} /> {$t("presets.revealSelected")}
         </button>

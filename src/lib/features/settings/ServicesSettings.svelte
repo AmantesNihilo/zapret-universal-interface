@@ -1,11 +1,13 @@
 <script lang="ts">
+  import type { ComponentProps } from "svelte";
   import { Cpu, FolderOpen, RotateCw } from "@lucide/svelte";
   import type { Diagnostics, Preset, Profile, ZapretEngine } from "$lib/api/types";
   import PresetDropdown from "$lib/components/PresetDropdown.svelte";
-  import TgWsSettings from "$lib/components/TgWsSettings.svelte";
+  import TelegramSettings from "$lib/features/settings/TelegramSettings.svelte";
   import { t } from "$lib/stores/i18n";
 
   let {
+    section,
     activeProfile,
     activeEngine,
     enginePresets,
@@ -20,6 +22,7 @@
     onRescanPresets,
     onAddCustomRoot
   }: {
+    section: "zapret" | "telegram";
     activeProfile: Profile | null;
     activeEngine: ZapretEngine | null;
     enginePresets: Preset[];
@@ -27,7 +30,7 @@
     serviceConfigLocked: boolean;
     diagnostics: Diagnostics | null;
     tgProxySecret: string;
-    onUpdateProfile: (patch: Partial<Profile>) => void | Promise<void>;
+    onUpdateProfile: ComponentProps<typeof TelegramSettings>["onUpdate"];
     onBeginEngineChange: () => void;
     onConfigureZapret: () => void;
     onOpenResources: () => void | Promise<void>;
@@ -36,9 +39,9 @@
   } = $props();
 </script>
 
-{#if activeProfile}
-  <section>
-    <h3>{$t("settings.services")}</h3>
+{#if activeProfile && section === "zapret"}
+  <section class="settings-card">
+    <h3>{$t("settings.zapretTab")}</h3>
     <label class="check-row">
       <input
         type="checkbox"
@@ -89,15 +92,16 @@
     </button>
   </section>
 
-  <TgWsSettings
+{:else if activeProfile}
+  <TelegramSettings
     profile={activeProfile}
     locked={serviceConfigLocked}
     secretPreview={tgProxySecret}
     onUpdate={onUpdateProfile}
   />
 {:else}
-  <section>
-    <h3>{$t("settings.services")}</h3>
+  <section class="settings-card">
+    <h3>{$t(section === "zapret" ? "settings.zapretTab" : "settings.telegramTab")}</h3>
     <p class="muted-text">{$t("settings.noProfile")}</p>
   </section>
 {/if}

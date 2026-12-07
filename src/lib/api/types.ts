@@ -55,6 +55,16 @@ export type TestTargetConfig = {
   enabled: boolean;
 };
 
+export type FlowsealOptions = {
+  gameFilter: "disabled" | "tcp" | "udp" | "all";
+  tcpPorts: string;
+  udpPorts: string;
+  ipSet: "none" | "loaded" | "any";
+  youtubeWs: "disabled" | "fake" | "disorder" | "disorder2";
+  discordFake: string;
+  gameFake: string;
+};
+
 export type Settings = {
   theme: ThemeMode;
   accent: string;
@@ -69,6 +79,7 @@ export type Settings = {
   autoStartActiveProfileOnLaunch: boolean;
   checkUpdatesOnLaunch: boolean;
   customPresetRoots: string[];
+  flowseal?: Partial<Record<ZapretEngine, FlowsealOptions>>;
   testTargets: TestTargetConfig[];
   testTargetsSchema: number;
 };
@@ -134,6 +145,7 @@ export type Preset = {
   relativePath: string;
   engine: ZapretEngine;
   kind: PresetKind;
+  presetVersion?: string | null;
   favorite: boolean;
   hidden: boolean;
 };

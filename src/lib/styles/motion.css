@@ -1,0 +1,172 @@
+/* Finite motion shared by the desktop shell. Runtime indicators are paused in uiActivity. */
+.zui-redesign {
+  --motion-quick: 115ms;
+  --motion-control: 180ms;
+  --motion-view: 235ms;
+  --motion-panel: 245ms;
+  --motion-ease: cubic-bezier(.2, .72, .21, 1);
+  --motion-rail-open: 208px;
+}
+
+.zui-redesign [data-window-drag] { user-select: none; }
+.zui-redesign .app-chrome { height: 52px; }
+.zui-redesign .screen-title { min-height: 36px; }
+
+.zui-redesign .app-rail { width: var(--motion-rail-open); transition: width var(--motion-panel) var(--motion-ease); overflow: hidden; }
+.zui-redesign .app-rail.collapsed { width: 72px; }
+.zui-redesign .rail-brand { display: block; padding-inline: 12px; position: relative; }
+.zui-redesign .rail-brand strong { display: inline-flex; width: max-content; align-items: center; gap: 9px; }
+.zui-redesign .rail-toggle { position: absolute; top: 20px; right: 12px; }
+.zui-redesign .rail-toggle svg { transition: transform var(--motion-panel) var(--motion-ease); }
+.zui-redesign .collapsed .rail-toggle svg { transform: rotate(180deg); }
+.zui-redesign :is(.rail-brand strong, .rail-label) {
+  white-space: nowrap;
+  opacity: 1;
+  transform: translateX(0);
+  transition: opacity var(--motion-control) var(--motion-ease), transform var(--motion-control) var(--motion-ease);
+}
+.zui-redesign .collapsed :is(.rail-brand strong, .rail-label) { opacity: 0; transform: translateX(-7px); }
+.zui-redesign .rail-nav { position: relative; }
+.zui-redesign .rail-nav .rail-link {
+  position: relative;
+  transition: transform var(--motion-quick) var(--motion-ease), background-color var(--motion-control) ease, color var(--motion-quick) ease;
+}
+.zui-redesign .rail-nav .rail-link[aria-current="page"] { background: transparent; }
+.zui-redesign .rail-indicator {
+  pointer-events: none;
+  position: absolute;
+  inset-inline: 0;
+  top: calc(max(0, var(--nav-index)) * 48px);
+  height: 42px;
+  border-radius: 22px 0 0 22px;
+  background: var(--nav-selection);
+  transition: top var(--motion-view) var(--motion-ease);
+}
+.zui-redesign .rail-indicator.at-bottom { top: calc(100% - 42px); }
+
+.screen-content { min-height: 100%; }
+.zui-redesign .screen-content { animation: zui-screen-enter var(--motion-view) var(--motion-ease) backwards; }
+.zui-redesign :is(.redesign-settings-body, .activity-journal) {
+  animation: zui-screen-enter 195ms var(--motion-ease) backwards;
+}
+.zui-redesign .screen-segments button {
+  transition: color var(--motion-control) ease, background-color var(--motion-control) ease, transform var(--motion-quick) ease;
+}
+.zui-redesign .screen-segments button[aria-current="page"] { animation: zui-tab-select 180ms var(--motion-ease) backwards; }
+
+.zui-redesign :is(.home-power, .primary-button, .secondary-button, .icon-button, .rail-toggle, .telegram-group, .test-button, .preset-dropdown-button, .option-dropdown-button):not(:disabled) {
+  transition: transform var(--motion-control) var(--motion-ease), background-color var(--motion-control) ease, color var(--motion-quick) ease, border-color var(--motion-control) ease, opacity var(--motion-control) ease;
+}
+.zui-redesign .home-power:hover:not(:disabled) { transform: scale(1.025); }
+.zui-redesign :is(.home-power, .primary-button, .secondary-button, .icon-button, .rail-toggle, .telegram-group, .test-button, .preset-dropdown-button, .option-dropdown-button, .screen-segments button, .rail-link):not(:disabled):active {
+  transform: scale(.96);
+  transition-duration: 75ms;
+}
+.zui-redesign .home-service { transition: border-color var(--motion-control) ease; }
+.zui-redesign .home-service .toggle span, .zui-redesign .home-service .toggle span::after {
+  transition: transform var(--motion-view) var(--motion-ease), background-color var(--motion-control) ease, border-color var(--motion-control) ease, color var(--motion-control) ease;
+}
+.zui-redesign .home-service .toggle span::after { inset: 3px auto auto 3px; width: 21px; height: 21px; content: ""; }
+.zui-redesign .home-service .toggle input:checked + span::after { content: ""; }
+.zui-redesign .home-service .toggle span::before {
+  content: "✓";
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 0 auto;
+  width: 27px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  color: var(--accent);
+  opacity: 0;
+  transform: scale(.55);
+  transition: opacity var(--motion-quick) ease, transform var(--motion-view) var(--motion-ease);
+}
+.zui-redesign .home-service .toggle input:checked + span::before { opacity: 1; transform: scale(1); }
+.zui-redesign .home-hero-copy { animation: zui-screen-enter var(--motion-control) var(--motion-ease) backwards; }
+.zui-redesign .home-service-state .status { animation: zui-tab-select 180ms var(--motion-ease) backwards; }
+.zui-redesign .test-progress span, .zui-redesign .diagnostics-progress span {
+  transition: width var(--motion-view) var(--motion-ease), background-color var(--motion-control) ease;
+}
+.zui-redesign .test-board-rows button { border-color: var(--line-soft); }
+.zui-redesign .test-board-rows li:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.zui-redesign .test-board-rows li { transition: background-color var(--motion-control) ease; }
+
+.zui-redesign :is(.about-overlay, .conflict-overlay, .test-details-overlay, .wait-overlay) {
+  animation: zui-scrim-enter 175ms ease-out backwards;
+}
+.zui-redesign :is(.about-panel, .workflow-dialog, .conflict-panel, .test-details-panel, .wait-panel, .telegram-dialog[open]) {
+  animation: zui-dialog-enter var(--motion-view) var(--motion-ease) backwards;
+}
+.zui-redesign .telegram-dialog::backdrop { animation: zui-scrim-enter var(--motion-control) ease-out backwards; }
+
+@keyframes zui-screen-enter {
+  from { opacity: .15; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes zui-tab-select {
+  from { opacity: .65; transform: scale(.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes zui-scrim-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes zui-dialog-enter {
+  from { opacity: .35; transform: translateY(10px) scale(.982); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (max-width: 950px) { .zui-redesign { --motion-rail-open: 164px; } }
+@media (max-width: 730px) { .zui-redesign { --motion-rail-open: 138px; } }
+@media (max-height: 530px) {
+  .zui-redesign .rail-toggle { top: 12px; }
+  .zui-redesign .app-chrome { height: 48px; }
+}
+/* Keep layout changes local to the disclosure being opened. */
+@supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+  .zui-redesign details {
+    interpolate-size: allow-keywords;
+  }
+  .zui-redesign details::details-content {
+    block-size: 0;
+    overflow: clip;
+    opacity: 0;
+    transition: block-size var(--motion-view) var(--motion-ease), opacity var(--motion-control) ease, content-visibility var(--motion-view) allow-discrete;
+  }
+  .zui-redesign details[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zui-redesign :is(.screen-content, .redesign-settings-body, .activity-journal, .home-hero-copy, .home-service-state .status) {
+    animation: none;
+  }
+  .zui-redesign .home-power:hover:not(:disabled) { transform: none; }
+}
+/* Move the two small corner layers while Home is idle. */
+.home-hero::before {
+  transform-origin: top left;
+  animation: home-corner-top 10s ease-in-out infinite;
+}
+.home-hero::after {
+  transform-origin: bottom right;
+  animation: home-corner-bottom 12s ease-in-out infinite;
+}
+html[data-ui-inactive] .home-hero::before,
+html[data-ui-inactive] .home-hero::after,
+.home-hero:not(.waves-idle)::before,
+.home-hero:not(.waves-idle)::after {
+  animation-play-state: paused;
+}
+@keyframes home-corner-top {
+  0%, 100% { transform: none; }
+  39% { transform: scale(1.055, .95) skewX(-1.7deg); }
+  73% { transform: scale(.975, 1.055) skewX(1deg); }
+}
+@keyframes home-corner-bottom {
+  0%, 100% { transform: none; }
+  35% { transform: scale(.965, 1.065) skewX(1.5deg); }
+  68% { transform: scale(1.05, .97) skewX(-1deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-hero::before, .home-hero::after { animation: none; }
+}

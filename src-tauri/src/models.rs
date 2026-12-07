@@ -17,6 +17,7 @@ pub struct Settings {
     pub auto_start_active_profile_on_launch: bool,
     pub check_updates_on_launch: bool,
     pub custom_preset_roots: Vec<String>,
+    pub flowseal: crate::flowseal::FlowsealSettings,
     pub test_targets: Vec<TestTargetConfig>,
     #[serde(default = "missing_test_targets_schema")]
     pub test_targets_schema: u8,
@@ -26,9 +27,9 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemeMode::Dark,
-            accent: "cyan".into(),
+            accent: "coral".into(),
             language: "ru".into(),
-            layout_orientation: LayoutOrientation::Portrait,
+            layout_orientation: LayoutOrientation::Landscape,
             launch_minimized: false,
             close_to_tray: false,
             minimize_behavior: MinimizeBehavior::Taskbar,
@@ -38,6 +39,7 @@ impl Default for Settings {
             auto_start_active_profile_on_launch: false,
             check_updates_on_launch: true,
             custom_preset_roots: Vec::new(),
+            flowseal: crate::flowseal::FlowsealSettings::default(),
             test_targets: Vec::new(),
             test_targets_schema: 2,
         }
@@ -215,6 +217,7 @@ pub struct Preset {
     pub relative_path: String,
     pub engine: ZapretEngine,
     pub kind: PresetKind,
+    pub preset_version: Option<String>,
     pub favorite: bool,
     pub hidden: bool,
 }

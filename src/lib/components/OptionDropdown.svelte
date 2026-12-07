@@ -1,5 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { fade, fly } from "svelte/transition";
+  import { quintOut } from "svelte/easing";
+  import { motionDuration } from "$lib/uiActivity";
+  import { getDropdownPlacement } from "$lib/shared/ui/dropdownPlacement";
   import { Check, ChevronDown } from "@lucide/svelte";
 
   export type DropdownOption = {
@@ -12,16 +16,20 @@
   let {
     options,
     value,
+    labelledBy,
     disabled = false,
     onChange
   }: {
     options: DropdownOption[];
     value: string;
+    labelledBy?: string;
     disabled?: boolean;
     onChange: (value: string) => void;
   } = $props();
 
+  const selectedId = $props.id();
   let open = $state(false);
+  let placement = $state<{ upward: boolean; space: number }>();
   let root: HTMLDivElement;
   const selected = $derived(options.find((option) => option.value === value) ?? options[0]);
 
@@ -47,19 +55,23 @@
   }
 </script>
 
-<div class="option-dropdown" bind:this={root}>
+<div class="option-dropdown" class:opens-up={placement?.upward} style:--dropdown-space={placement ? placement.space + "px" : undefined} bind:this={root}>
   <button
     class:open
     class="option-dropdown-button"
     type="button"
     disabled={disabled}
     aria-expanded={open}
-    onclick={() => (open = !open)}
+    aria-labelledby={labelledBy ? `${labelledBy} ${selectedId}` : undefined}
+    onclick={(event) => {
+      if (!open) placement = getDropdownPlacement(event.currentTarget);
+      open = !open;
+    }}
   >
     {#if selected?.color}
       <span class="option-swatch" style={`--swatch: ${selected.color}`}></span>
     {/if}
-    <span class="option-copy">
+    <span class="option-copy" id={selectedId}>
       <strong>{selected?.label}</strong>
       {#if selected?.hint}<small>{selected.hint}</small>{/if}
     </span>
@@ -67,7 +79,7 @@
   </button>
 
   {#if open}
-    <div class="option-dropdown-menu">
+    <div class="option-dropdown-menu" in:fly={{ y: placement?.upward ? 4 : -4, duration: motionDuration(175), easing: quintOut }} out:fade={{ duration: motionDuration(110) }}>
       {#each options as option}
         <button class:active={option.value === value} type="button" onclick={() => choose(option.value)}>
           {#if option.color}

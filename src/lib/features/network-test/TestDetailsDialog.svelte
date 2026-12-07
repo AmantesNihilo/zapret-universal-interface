@@ -1,15 +1,26 @@
 <script lang="ts">
-  import { X } from "@lucide/svelte";
+  import DesktopDialog from "$lib/shared/ui/DesktopDialog.svelte";
+  import { Check, X } from "@lucide/svelte";
   import type { ProbeCapability, ProbeStatus, TestResult, TestTargetResult } from "$lib/api/types";
   import { t } from "$lib/stores/i18n";
   import { settings } from "$lib/stores/settings";
   import { formatUnixTime } from "$lib/shared/lib/date";
 
+  import { scoreTone } from "./model";
+
   let {
+    applyDisabled = false,
+    busy = false,
+    error = null,
+    onUse,
     result = null,
     onClose
   }: {
     result?: TestResult | null;
+    applyDisabled?: boolean;
+    busy?: boolean;
+    error?: string | null;
+    onUse?: (result: TestResult) => void | Promise<void>;
     onClose: () => void;
   } = $props();
 
@@ -33,7 +44,7 @@
     if (target.negotiatedProtocol) parts.push(target.negotiatedProtocol);
     if (target.tlsVersion) parts.push(target.tlsVersion);
     if (target.alpn) parts.push(`ALPN ${target.alpn}`);
-    if (target.latencyMs) parts.push(`${target.latencyMs} ms`);
+    if (target.latencyMs != null) parts.push(`${target.latencyMs} ms`);
     if (target.failureStage) parts.push(target.failureStage.toUpperCase());
     return parts.join(" / ");
   }
@@ -46,7 +57,7 @@
     return "passed";
   }
 
-  const matrixCapabilities: ProbeCapability[] = ["webApi", "cdnMedia", "websocket", "udpVoice", "http3", "transport"];
+  const matrixCapabilities: ProbeCapability[] = ["webApi", "cdnMedia", "websocket", "udpVoice", "http3", "dns", "transport", "generic"];
 
   function probeStatusLabel(status: string) {
     if (status === "passed") return $t("common.ok");
@@ -77,21 +88,22 @@
 </script>
 
 {#if result}
-  <div class="test-details-overlay" role="presentation" onclick={(event) => event.currentTarget === event.target && onClose()}>
-    <div class="test-details-panel" role="dialog" aria-modal="true" aria-label={$t("test.details")}>
-      <div class="test-details-head">
-        <div>
-          <h3>{result.presetName}</h3>
-          <p>{recommendationLabel(result.recommendation)} · {modeLabel(result.mode)}</p>
-        </div>
-        <button class="icon-button" type="button" onclick={onClose} title={$t("common.close")}>
-          <X size={18} />
-        </button>
+  <DesktopDialog variant="test-details-panel" label={$t("test.details")} {onClose} {busy}>
+    <div class="test-details-head">
+      <div>
+        <h3 title={result.presetName}>{result.presetName}</h3>
+        <p><span class="semantic-chip" data-tone={result.recommendation === "recommended" ? "success" : result.recommendation === "partial" ? "warning" : "error"}>{recommendationLabel(result.recommendation)}</span> · {modeLabel(result.mode)}</p>
       </div>
+      <button class="icon-button" type="button" disabled={busy} onclick={onClose} title={$t("common.close")}>
+        <X size={18} />
+      </button>
+    </div>
 
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (The report scrolls independently and must be reachable by keyboard.) -->
+    <div class="test-details-scroll" tabindex="0" role="region" aria-label={$t("test.details")}>
       <div class="test-details-overview" class:with-baseline={Boolean(result.baseline)}>
         <div class="test-details-score">
-          <div class="score-ring" class:partial={result.recommendation === "partial"} class:failed={result.recommendation === "notRecommended"}>{result.score}</div>
+          <div class="score-ring semantic-chip" data-tone={scoreTone(result.score)}>{result.score}</div>
           <div>
             <strong>{$t("test.overall")}</strong>
             <span>{$t("test.passed", { ok: result.ok, total: result.total })}</span>
@@ -107,6 +119,7 @@
               <strong>{$t("test.baseline")}</strong>
               <span>{$t("test.baselineSummary", { passed: result.baseline.passed, failed: result.baseline.failed, inconclusive: result.baseline.inconclusive })}</span>
               <small>{$t("test.networkFingerprint", { value: result.baseline.networkFingerprint })}</small>
+              <small>{formatUnixTime(result.baseline.capturedAt, $settings.language)}</small>
             </div>
           </div>
         {/if}
@@ -116,6 +129,10 @@
         <span><strong>{$t("test.version")}</strong>{result.presetVersion || "-"}</span>
         <span><strong>{$t("test.cachedAt")}</strong>{formatUnixTime(result.cachedAt || result.finishedAt, $settings.language)}</span>
         <span><strong>{$t("test.mode")}</strong>{modeLabel(result.mode)}</span>
+        <span><strong>{$t("engine.title")}</strong>{result.engine === "zapret2" ? "Zapret 2" : "Zapret Classic"}</span>
+        <span><strong>{$t("test.startedAtLabel")}</strong>{formatUnixTime(result.startedAt, $settings.language)}</span>
+        <span><strong>{$t("test.finishedAtLabel")}</strong>{formatUnixTime(result.finishedAt, $settings.language)}</span>
+        <span><strong>{$t("test.processLabel")}</strong>{$t(result.processOk ? "common.ok" : "common.fail")}</span>
       </div>
 
       <div class="test-details-list">
@@ -127,6 +144,9 @@
                 {service.ok}/{service.total}
               </span>
             </header>
+            {#if service.errors.length > 0}
+              <p class="failed">{service.errors.join(" · ")}</p>
+            {/if}
             <div class="capability-matrix" aria-label={$t("test.capabilityMatrix")}>
               {#each matrixCapabilities as capability}
                 {@const status = capabilityStatus(service.targets, capability)}
@@ -140,8 +160,9 @@
             </div>
             <div>
               {#each service.targets as target}
+                {@const baseline = result.baseline?.targets.find((probe) => probe.targetId === target.targetId)}
                 <div class:failed={target.probeStatus === "failed"} class:inconclusive={target.probeStatus === "inconclusive"} class="target-row">
-                  <span>{probeStatusLabel(target.probeStatus)}</span>
+                  <span class="semantic-chip" data-tone={target.probeStatus === "passed" ? "success" : target.probeStatus === "failed" ? "error" : target.probeStatus === "inconclusive" ? "warning" : "neutral"}>{probeStatusLabel(target.probeStatus)}</span>
                   <div class="target-body">
                     <div class="target-title-line">
                       <strong>{target.label || target.url}</strong>
@@ -150,7 +171,27 @@
                     <small>{target.url}</small>
                     {#if target.finalUrl && target.finalUrl !== target.url}<small>{$t("test.finalUrl")}: {target.finalUrl}</small>{/if}
                     <small>{targetMeta(target)}</small>
-                    {#if target.contentType}<small>{target.contentType}{target.bytesRead ? ` · ${target.bytesRead} B` : ""}</small>{/if}
+                    <small>
+                      {$t("test.probeWeight")}: {target.weight}
+                      {#if target.required} · {$t("test.requiredProbe")}{/if}
+                      {#if target.diagnostic} · {$t("test.diagnosticProbe")}{/if}
+                    </small>
+                    {#if target.reasonCode}<small>{$t("test.reasonCode")}: {target.reasonCode}</small>{/if}
+                    {#if baseline}
+                      <details class="baseline-probe">
+                        <summary>{$t("test.beforePreset")} · {probeStatusLabel(baseline.probeStatus)}</summary>
+                        <small>{baseline.url}</small>
+                        {#if baseline.finalUrl && baseline.finalUrl !== baseline.url}<small>{$t("test.finalUrl")}: {baseline.finalUrl}</small>{/if}
+                        <small>{targetMeta(baseline)}</small>
+                        {#if baseline.contentType || baseline.bytesRead != null}<small>{baseline.contentType}{baseline.bytesRead != null ? ` · ${baseline.bytesRead} B` : ""}</small>{/if}
+                        {#if baseline.reasonCode}<small>{$t("test.reasonCode")}: {baseline.reasonCode}</small>{/if}
+                        {#if baseline.error}<small class="failed">{baseline.error}</small>{/if}
+                        {#each baseline.steps ?? [] as step}
+                          <small>{step.stage.toUpperCase()} · {step.detail}{step.latencyMs != null ? " · " + step.latencyMs + " ms" : ""}</small>
+                        {/each}
+                      </details>
+                    {/if}
+                    {#if target.contentType || target.bytesRead != null}<small>{target.contentType}{target.bytesRead != null ? ` · ${target.bytesRead} B` : ""}</small>{/if}
                     {#if changeLabel(target.change)}<small class:failed={target.change === "regressed"}>{changeLabel(target.change)}</small>{/if}
                     {#if target.steps?.length}
                       <div class="probe-steps">
@@ -173,5 +214,12 @@
         {/each}
       </div>
     </div>
-  </div>
+    {#if error}<p class="workflow-error test-details-error" role="alert">{error}</p>{/if}
+    {#if onUse}
+      {@const current = result}
+      <footer class="redesign-dialog-actions">
+        <button class="primary-button" type="button" disabled={applyDisabled || busy} onclick={() => onUse?.(current)}><Check size={16} /> {$t("test.applyPreset")}</button>
+      </footer>
+    {/if}
+  </DesktopDialog>
 {/if}

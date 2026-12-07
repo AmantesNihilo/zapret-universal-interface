@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { invokeValidated } from "./client";
+import { parseConnectivityReport, parseUpdateCheck } from "./decoders";
 import type {
   AppState,
   ConflictProcess,
@@ -11,14 +13,14 @@ import type {
   Settings,
   TestResult,
   TestTargetConfig,
-  TgWsConnectivityReport,
-  UpdateCheck
+  ZapretEngine
 } from "./types";
 
 export const commands = {
   getAppState: () => invoke<AppState>("get_app_state"),
   getAppVersion: () => invoke<string>("get_app_version"),
   getSettings: () => invoke<Settings>("get_settings"),
+  getFlowsealFakeFiles: (engine: ZapretEngine) => invoke<string[]>("get_flowseal_fake_files", { engine }),
   saveSettings: (settingsPayload: Settings) =>
     invoke<Settings>("save_settings", { settingsPayload }),
   getProfiles: () => invoke<ProfilesFile>("get_profiles"),
@@ -43,9 +45,9 @@ export const commands = {
     invoke<ServiceStatus>("start_tg_ws", { host, port, secret }),
   stopTgWs: () => invoke<ServiceStatus>("stop_tg_ws"),
   testTgWsCfProxy: (profile: Profile) =>
-    invoke<TgWsConnectivityReport>("test_tg_ws_cf_proxy", { profile }),
+    invokeValidated("test_tg_ws_cf_proxy", parseConnectivityReport, { profile }),
   testTgWsCfWorker: (profile: Profile) =>
-    invoke<TgWsConnectivityReport>("test_tg_ws_cf_worker", { profile }),
+    invokeValidated("test_tg_ws_cf_worker", parseConnectivityReport, { profile }),
   getLogs: () => invoke<LogLine[]>("get_logs"),
   clearLogs: () => invoke<void>("clear_logs"),
   openPath: (path: string) => invoke<void>("open_path", { path }),
@@ -73,6 +75,6 @@ export const commands = {
   importTestResults: (path: string) => invoke<TestResult[]>("import_test_results", { path }),
   getDiagnostics: () => invoke<Diagnostics>("get_diagnostics"),
   collectSupportReport: () => invoke<string>("collect_support_report"),
-  checkForUpdate: () => invoke<UpdateCheck>("check_for_update"),
+  checkForUpdate: () => invokeValidated("check_for_update", parseUpdateCheck),
   installUpdate: () => invoke<void>("install_update")
 };

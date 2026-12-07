@@ -1,7 +1,7 @@
 use crate::models::{
     AppState, ConflictProcess, Diagnostics, LayoutOrientation, LogLine, Profile, ProfilesFile,
     ServiceName, ServiceStatus, Settings, TestResult, TestTargetConfig, TgWsConnectivityReport,
-    UpdateCheck,
+    UpdateCheck, ZapretEngine,
 };
 use crate::state::RuntimeState;
 use crate::{
@@ -29,13 +29,30 @@ pub fn get_settings() -> Result<Settings, String> {
 }
 
 #[tauri::command]
+pub fn get_flowseal_fake_files(engine: ZapretEngine) -> Result<Vec<String>, String> {
+    crate::flowseal::fake_files(engine)
+}
+
+#[tauri::command]
 pub fn save_settings(
     state: State<Mutex<RuntimeState>>,
     settings_payload: Settings,
 ) -> Result<Settings, String> {
     tester::validate_target_configs(&settings_payload.test_targets)?;
+    let mut current = state.lock().unwrap();
+    if settings_payload.flowseal != current.settings.flowseal {
+        if current.test_running
+            || current.zapret_child.is_some()
+            || !current.zapret_winws_pids.is_empty()
+        {
+            return Err(
+                "Flowseal options are locked while Zapret or a preset test is running".into(),
+            );
+        }
+        settings_payload.flowseal.validate()?;
+    }
     settings::save_settings(&settings_payload)?;
-    state.lock().unwrap().settings = settings_payload.clone();
+    current.settings = settings_payload.clone();
     Ok(settings_payload)
 }
 

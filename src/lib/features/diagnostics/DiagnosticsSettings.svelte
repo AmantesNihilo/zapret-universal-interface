@@ -18,9 +18,9 @@
 </script>
 
 <section class="diagnostics-workspace">
-  <div class="section-title-row diagnostics-title-row">
+  <div class="section-title-row diagnostics-title-row" data-window-drag>
     <div>
-      <h3>{$t("diagnostics.title")}</h3>
+      <h2 class="screen-title" data-window-drag>{$t("diagnostics.screenTitle")}</h2>
       <p class="muted-text">{$t("diagnostics.subtitle")}</p>
     </div>
     <div class="diagnostics-title-actions">

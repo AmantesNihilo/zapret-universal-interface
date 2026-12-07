@@ -1,30 +1,46 @@
 {
-  "engine": "bol-van/zapret2",
-  "engineVersion": "1.0.5.2",
-  "engineTag": "v1.0.5.2",
-  "engineCommit": "6b6c63e3385fa73f8af3be4a69171e947f5a319d",
+  "engine": "bol-van/zapret2 (Flowseal distribution)",
+  "engineVersion": "flowseal-2.0.0",
+  "luaCompatibility": 6,
+  "presetPack": "Flowseal/zapret-discord-youtube",
+  "presetPackVersion": "2.0.0",
   "engineArchitecture": "windows-x86_64",
-  "upstreamArchiveSha256": "f585590bea6da82ac2c74926f6ac17e6204ee8b53e455c2ba2edae0c58c5d4ac",
-  "winws2Sha256": "eb9807972c15f05a00416b0549d766a71c9186f8101d406e3cc6c16278164d9e",
-  "verifiedUpstreamFileCount": 65,
-  "bundledFakeFileCount": 106,
-  "presetPack": "multi-source",
-  "presetPackVersion": "2026-08-15",
-  "presetCount": 82,
-  "presetSources": [
-    {
-      "name": "legacy-zapret2-builtins",
-      "version": "2.11",
-      "presetCount": 70
-    },
-    {
-      "name": "klondike0x/zapret2-youtube-discord",
-      "version": "1.0.6",
-      "tag": "v1.0.6",
-      "commit": "f97a4b069f265d813aa83a304786f1ff989eab3f",
-      "releasePublishedAt": "2026-08-03T22:15:31Z",
-      "archiveSha256": "c2547c349dc60be8b99e3d5835037ef1d60b4b48b497e7e891f07f7567afdb23",
-      "presetCount": 12
-    }
+  "upstreamTag": "2.0.0",
+  "upstreamCommit": "7c8937de28e0cf6534e565f2ee3820450018e7f0",
+  "releasePublishedAt": "2026-12-03T11:34:31Z",
+  "upstreamArchiveSha256": "d684dd566ff286a4c4fc5615e06455058859f01e98142e2853468a9509ac3d70",
+  "winws2Sha256": "9f25492575ff7c3f9e0d6211daac85704c309a0ca695423f0276d9ebde3156aa",
+  "bundledFakeFileCount": 27,
+  "presetCount": 24,
+  "preservedUserFiles": [
+    "lists/ipset-exclude-user.txt",
+    "lists/list-exclude-user.txt",
+    "lists/list-general-user.txt"
+  ],
+  "presetFiles": [
+    "Flowseal general (ALT).txt",
+    "Flowseal general (ALT10).txt",
+    "Flowseal general (ALT11).txt",
+    "Flowseal general (ALT12).txt",
+    "Flowseal general (ALT13).txt",
+    "Flowseal general (ALT14).txt",
+    "Flowseal general (ALT2).txt",
+    "Flowseal general (ALT3).txt",
+    "Flowseal general (ALT4).txt",
+    "Flowseal general (ALT5).txt",
+    "Flowseal general (ALT6).txt",
+    "Flowseal general (ALT7).txt",
+    "Flowseal general (ALT8).txt",
+    "Flowseal general (ALT9).txt",
+    "Flowseal general (EXP).txt",
+    "Flowseal general (FAKE TLS AUTO ALT).txt",
+    "Flowseal general (FAKE TLS AUTO ALT2).txt",
+    "Flowseal general (FAKE TLS AUTO ALT3).txt",
+    "Flowseal general (FAKE TLS AUTO ALT4).txt",
+    "Flowseal general (FAKE TLS AUTO).txt",
+    "Flowseal general (SIMPLE FAKE ALT).txt",
+    "Flowseal general (SIMPLE FAKE ALT2).txt",
+    "Flowseal general (SIMPLE FAKE).txt",
+    "Flowseal general.txt"
   ]
 }
