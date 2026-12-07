@@ -31,6 +31,7 @@ pub struct HttpProbeRequest {
     pub allowed_final_hosts: Vec<String>,
     pub mode: HttpMode,
     pub range: Option<String>,
+    pub follow_redirects: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -47,6 +48,7 @@ pub struct HttpProbeOutcome {
     pub alpn: Option<String>,
     pub bytes_read: u64,
     pub body: Vec<u8>,
+    pub content_range: Option<String>,
     pub error: Option<String>,
     pub steps: Vec<ProbeStepResult>,
 }
@@ -72,6 +74,7 @@ impl HttpProbeOutcome {
             alpn: None,
             bytes_read: 0,
             body: Vec::new(),
+            content_range: None,
             error: Some(error.into()),
             steps,
         }
@@ -79,6 +82,13 @@ impl HttpProbeOutcome {
 }
 
 pub async fn staged_http_probe(request: HttpProbeRequest) -> HttpProbeOutcome {
+    staged_http_probe_with_limit(request, MAX_RESPONSE_BYTES).await
+}
+
+pub(super) async fn staged_http_probe_with_limit(
+    request: HttpProbeRequest,
+    body_limit: usize,
+) -> HttpProbeOutcome {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let started = Instant::now();
     let mut steps = Vec::new();
@@ -227,7 +237,11 @@ pub async fn staged_http_probe(request: HttpProbeRequest) -> HttpProbeOutcome {
         drop(tcp);
     }
 
-    let client = match build_client(request.mode) {
+    let client = match build_client(
+        request.mode,
+        request.allowed_final_hosts.clone(),
+        request.follow_redirects,
+    ) {
         Ok(client) => client,
         Err(error) => {
             return HttpProbeOutcome::failed(
@@ -309,6 +323,7 @@ pub async fn staged_http_probe(request: HttpProbeRequest) -> HttpProbeOutcome {
             alpn,
             bytes_read: 0,
             body: Vec::new(),
+            content_range: None,
             error: Some(format!("Unexpected HTTP status {status}")),
             steps,
         };
@@ -389,8 +404,13 @@ pub async fn staged_http_probe(request: HttpProbeRequest) -> HttpProbeOutcome {
         format!("HTTP {status} / {protocol}"),
     ));
 
+    let content_range = response
+        .headers()
+        .get(header::CONTENT_RANGE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     let content_started = Instant::now();
-    let body = match read_limited(&mut response).await {
+    let body = match read_limited(&mut response, body_limit).await {
         Ok(body) => body,
         Err(error) => {
             steps.push(step(
@@ -539,6 +559,7 @@ pub async fn staged_http_probe(request: HttpProbeRequest) -> HttpProbeOutcome {
         alpn,
         bytes_read: body.len() as u64,
         body,
+        content_range,
         error: None,
         steps,
     }
@@ -605,6 +626,7 @@ fn outcome_after_response(
         alpn,
         bytes_read: body.len() as u64,
         body,
+        content_range: None,
         error: Some(error),
         steps,
     }
@@ -661,14 +683,28 @@ async fn tls_handshake(tcp: TcpStream, host: &str, mode: HttpMode) -> Result<Tls
     })
 }
 
-fn build_client(mode: HttpMode) -> Result<Client, reqwest::Error> {
+fn build_client(
+    mode: HttpMode,
+    allowed_hosts: Vec<String>,
+    follow_redirects: bool,
+) -> Result<Client, reqwest::Error> {
     let builder = Client::builder()
         // Network diagnostics must measure the same direct path as the explicit
         // DNS/TCP/TLS stages. Inherited HTTP_PROXY variables would otherwise
         // let a proxy mask blocking and make the recorded stages inconsistent.
         .no_proxy()
         .timeout(REQUEST_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::limited(4))
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if !follow_redirects {
+                attempt.stop()
+            } else if attempt.previous().len() >= 4 {
+                attempt.error("too many HTTP redirects")
+            } else if !final_host_allowed(attempt.url().host_str(), &allowed_hosts) {
+                attempt.error("redirect host is not allowed")
+            } else {
+                attempt.follow()
+            }
+        }))
         .user_agent(concat!("ZUI/", env!("CARGO_PKG_VERSION")));
     let builder = match mode {
         HttpMode::Http1 => builder.http1_only(),
@@ -684,15 +720,18 @@ fn build_client(mode: HttpMode) -> Result<Client, reqwest::Error> {
     builder.build()
 }
 
-async fn read_limited(response: &mut reqwest::Response) -> Result<Vec<u8>, reqwest::Error> {
+async fn read_limited(
+    response: &mut reqwest::Response,
+    body_limit: usize,
+) -> Result<Vec<u8>, reqwest::Error> {
     let mut body = Vec::with_capacity(8192);
     while let Some(chunk) = response.chunk().await? {
-        let remaining = MAX_RESPONSE_BYTES.saturating_sub(body.len());
+        let remaining = body_limit.saturating_sub(body.len());
         if remaining == 0 {
             break;
         }
         body.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
-        if body.len() >= MAX_RESPONSE_BYTES {
+        if body.len() >= body_limit {
             break;
         }
     }
@@ -851,6 +890,7 @@ mod tests {
             allowed_final_hosts: vec!["127.0.0.1".into()],
             mode: HttpMode::Http1,
             range: None,
+            follow_redirects: true,
         })
         .await
     }
@@ -925,6 +965,7 @@ mod tests {
             allowed_final_hosts: vec!["cloudflare.com".into()],
             mode: HttpMode::Http2,
             range: None,
+            follow_redirects: true,
         })
         .await;
         assert_eq!(

@@ -207,8 +207,12 @@ pub async fn websocket_echo(url: &str) -> SimpleProbeOutcome {
     )
 }
 
-pub async fn youtube_media_probe(seed: HttpProbeRequest) -> HttpProbeOutcome {
-    let page = protocol::staged_http_probe(seed.clone()).await;
+pub async fn youtube_media_probe(mut seed: HttpProbeRequest) -> HttpProbeOutcome {
+    seed.allowed_statuses = vec![200];
+    seed.content_types = vec!["text/html".into(), "application/xhtml+xml".into()];
+    seed.range = None;
+    const WATCH_PAGE_LIMIT: usize = 1024 * 1024;
+    let page = protocol::staged_http_probe_with_limit(seed, WATCH_PAGE_LIMIT).await;
     if page.probe_status != ProbeStatus::Passed {
         return page;
     }
@@ -225,11 +229,14 @@ pub async fn youtube_media_probe(seed: HttpProbeRequest) -> HttpProbeOutcome {
             stage: FailureStage::Content,
             status: ProbeStatus::Inconclusive,
             latency_ms: None,
-            detail: "Media URL was not present in the first 64 KiB".into(),
+            detail: format!(
+                "Media URL was not present in the {} inspected bytes",
+                result.bytes_read
+            ),
         });
         return result;
     };
-    protocol::staged_http_probe(HttpProbeRequest {
+    let media = protocol::staged_http_probe(HttpProbeRequest {
         url: media_url,
         allowed_statuses: vec![200, 206],
         content_types: vec![
@@ -241,8 +248,72 @@ pub async fn youtube_media_probe(seed: HttpProbeRequest) -> HttpProbeOutcome {
         allowed_final_hosts: vec!["googlevideo.com".into()],
         mode: HttpMode::Auto,
         range: Some("bytes=0-32767".into()),
+        follow_redirects: true,
     })
-    .await
+    .await;
+    validate_youtube_media(media)
+}
+
+fn validate_youtube_media(mut result: HttpProbeOutcome) -> HttpProbeOutcome {
+    if result.probe_status != ProbeStatus::Passed {
+        return result;
+    }
+    let valid_media = !result.body.is_empty()
+        && (result.content_type.as_deref().is_some_and(|mime| {
+            let mime = mime.to_ascii_lowercase();
+            mime.starts_with("video/") || mime.starts_with("audio/")
+        }) || result.body.starts_with(&[0x1A, 0x45, 0xDF, 0xA3])
+            || result.body.starts_with(b"OggS")
+            || result.body.get(4..8) == Some(b"ftyp"));
+    let valid_range = result.status != Some(206)
+        || result
+            .content_range
+            .as_deref()
+            .and_then(|value| value.strip_prefix("bytes 0-"))
+            .and_then(|value| value.split_once('/'))
+            .is_some_and(|(last, complete_length)| {
+                last.parse::<u64>().is_ok_and(|last| {
+                    last < 32768
+                        && last + 1 == result.bytes_read
+                        && (complete_length == "*"
+                            || complete_length
+                                .parse::<u64>()
+                                .is_ok_and(|length| length > last))
+                })
+            });
+    if valid_media && valid_range {
+        if result.status == Some(200) {
+            result.steps.push(ProbeStepResult {
+                stage: FailureStage::Content,
+                status: ProbeStatus::Passed,
+                latency_ms: None,
+                detail: "Media received; CDN returned HTTP 200 and did not confirm the requested byte range".into(),
+            });
+        }
+        return result;
+    }
+    let (reason, detail) = if valid_media {
+        (
+            "youtube_media_invalid_range",
+            "Invalid Content-Range for the requested media segment",
+        )
+    } else {
+        (
+            "youtube_media_invalid_payload",
+            "No recognizable media payload was received",
+        )
+    };
+    result.probe_status = ProbeStatus::Failed;
+    result.failure_stage = Some(FailureStage::Content);
+    result.reason_code = Some(reason.into());
+    result.error = Some(detail.into());
+    result.steps.push(ProbeStepResult {
+        stage: FailureStage::Content,
+        status: ProbeStatus::Failed,
+        latency_ms: None,
+        detail: detail.into(),
+    });
+    result
 }
 
 pub async fn quic_http3_readiness(url: &str) -> SimpleProbeOutcome {
@@ -454,7 +525,7 @@ impl SimpleProbeOutcome {
 }
 
 fn extract_googlevideo_url(body: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(body);
+    let text = String::from_utf8_lossy(body).replace("\\/", "/");
     for marker in ["\"url\":\"https://", "https://"] {
         let mut offset = 0;
         while let Some(index) = text[offset..].find(marker) {
@@ -466,14 +537,17 @@ fn extract_googlevideo_url(body: &[u8]) -> Option<String> {
                     0
                 };
             let tail = &text[start..];
-            let end = tail.find(['"', '<', ' ']).unwrap_or(tail.len()).min(8192);
-            let candidate = tail[..end]
+            let end = tail.find(['"', '<', ' ']).unwrap_or(tail.len());
+            let candidate_end = tail.floor_char_boundary(end.min(8192));
+            let candidate = tail[..candidate_end]
                 .replace("\\u0026", "&")
                 .replace("\\u003d", "=")
                 .replace("\\u0025", "%")
                 .replace("\\/", "/");
             if let Ok(url) = reqwest::Url::parse(&candidate) {
                 if url.scheme() == "https"
+                    && url.path() == "/videoplayback"
+                    && url.port_or_known_default() == Some(443)
                     && url.host_str().is_some_and(|host| {
                         host.eq_ignore_ascii_case("googlevideo.com")
                             || host.to_ascii_lowercase().ends_with(".googlevideo.com")
@@ -496,6 +570,91 @@ fn extract_googlevideo_url(body: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn watch_html_without_a_media_url_is_inconclusive() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (preflight, _) = listener.accept().await.unwrap();
+            drop(preflight);
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0; 2048];
+            let len = socket.read(&mut request).await.unwrap();
+            assert!(!String::from_utf8_lossy(&request[..len])
+                .to_ascii_lowercase()
+                .contains("range:"));
+            let body = "<html>Watch page without a direct media URL</html>";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        let outcome = youtube_media_probe(HttpProbeRequest {
+            url: format!("http://{addr}/watch"),
+            allowed_statuses: vec![206],
+            content_types: vec!["video/".into()],
+            markers: Vec::new(),
+            allowed_final_hosts: vec!["127.0.0.1".into()],
+            mode: HttpMode::Auto,
+            range: Some("bytes=0-32767".into()),
+            follow_redirects: true,
+        })
+        .await;
+        server.await.unwrap();
+        assert_eq!(outcome.probe_status, ProbeStatus::Inconclusive);
+        assert_eq!(
+            outcome.reason_code.as_deref(),
+            Some("youtube_media_url_unavailable")
+        );
+    }
+
+    #[test]
+    fn media_range_requires_bytes_and_a_consistent_range_header() {
+        let media = HttpProbeOutcome {
+            probe_status: ProbeStatus::Passed,
+            failure_stage: None,
+            reason_code: None,
+            error: None,
+            status: Some(206),
+            latency_ms: 0,
+            final_url: None,
+            content_type: Some("video/webm".into()),
+            negotiated_protocol: None,
+            tls_version: None,
+            alpn: None,
+            bytes_read: 4,
+            body: vec![0x1a, 0x45, 0xdf, 0xa3],
+            content_range: Some("bytes 0-3/400".into()),
+            steps: Vec::new(),
+        };
+        assert_eq!(
+            validate_youtube_media(media.clone()).probe_status,
+            ProbeStatus::Passed
+        );
+        let broken_range = HttpProbeOutcome {
+            content_range: Some("bytes 0-5/400".into()),
+            ..media.clone()
+        };
+        assert_eq!(
+            validate_youtube_media(broken_range).probe_status,
+            ProbeStatus::Failed
+        );
+        let empty = HttpProbeOutcome {
+            status: Some(200),
+            body: Vec::new(),
+            bytes_read: 0,
+            ..media
+        };
+        assert_eq!(
+            validate_youtube_media(empty).probe_status,
+            ProbeStatus::Failed
+        );
+    }
 
     #[test]
     fn extracts_only_safe_googlevideo_urls() {

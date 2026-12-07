@@ -353,13 +353,22 @@ pub fn run_best_preset_test(
 }
 
 #[tauri::command]
-pub fn run_all_preset_test(app: AppHandle, preset_ids: Vec<String>) -> Result<String, String> {
-    tester::run_all_preset_test(app, preset_ids)
+pub(crate) fn run_all_preset_test(
+    app: AppHandle,
+    preset_ids: Vec<String>,
+    flowseal_mode: Option<tester::flowseal_suite::FlowsealTestMode>,
+) -> Result<String, String> {
+    tester::run_all_preset_test(app, preset_ids, flowseal_mode)
 }
 
 #[tauri::command]
-pub fn run_selected_preset_test(app: AppHandle, preset_ids: Vec<String>) -> Result<String, String> {
-    tester::run_selected_preset_test(app, preset_ids)
+pub(crate) fn run_selected_preset_test(
+    app: AppHandle,
+    preset_ids: Vec<String>,
+    launch: Option<tester::flowseal_matrix::Selection>,
+    flowseal_mode: Option<tester::flowseal_suite::FlowsealTestMode>,
+) -> Result<String, String> {
+    tester::run_selected_preset_test(app, preset_ids, launch, flowseal_mode)
 }
 
 #[cfg(test)]

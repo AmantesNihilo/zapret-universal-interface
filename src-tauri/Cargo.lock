@@ -6075,10 +6075,11 @@ checksum = "b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa"
 
 [[package]]
 name = "zui"
-version = "2.3.0-rc.1"
+version = "2.3.0-rc.2"
 dependencies = [
  "futures-util",
  "hex",
+ "image",
  "quinn",
  "rand 0.9.4",
  "reqwest 0.12.28",

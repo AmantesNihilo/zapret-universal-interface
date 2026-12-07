@@ -13,3 +13,13 @@ export function testSessionId(result: TestResult) {
 export function scoreTone(score: number): "success" | "warning" | "error" {
   return score >= 70 ? "success" : score >= 35 ? "warning" : "error";
 }
+
+export function compareTestResults(left: TestResult, right: TestResult) {
+  if (left.flowsealTest && right.flowsealTest) {
+    return right.flowsealTest.ok - left.flowsealTest.ok
+      || right.flowsealTest.pingOk - left.flowsealTest.pingOk;
+  }
+  if (left.flowsealTest) return -1;
+  if (right.flowsealTest) return 1;
+  return right.score - left.score || right.ok - left.ok;
+}

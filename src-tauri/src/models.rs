@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 pub struct Settings {
     pub theme: ThemeMode,
     pub accent: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_accent: Option<String>,
     pub language: String,
     pub layout_orientation: LayoutOrientation,
     pub launch_minimized: bool,
@@ -28,6 +30,7 @@ impl Default for Settings {
         Self {
             theme: ThemeMode::Dark,
             accent: "coral".into(),
+            custom_accent: None,
             language: "ru".into(),
             layout_orientation: LayoutOrientation::Landscape,
             launch_minimized: false,
@@ -41,7 +44,7 @@ impl Default for Settings {
             custom_preset_roots: Vec::new(),
             flowseal: crate::flowseal::FlowsealSettings::default(),
             test_targets: Vec::new(),
-            test_targets_schema: 2,
+            test_targets_schema: 3,
         }
     }
 }
@@ -361,6 +364,12 @@ pub enum LogSource {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TestResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) flowseal_test: Option<crate::tester::flowseal_suite::FlowsealTestSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flowseal_options: Option<crate::flowseal::FlowsealOptions>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flowseal_combination: bool,
     #[serde(default)]
     pub schema_version: u8,
     pub id: String,

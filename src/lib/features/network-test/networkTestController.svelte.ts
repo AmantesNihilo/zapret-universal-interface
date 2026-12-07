@@ -1,3 +1,4 @@
+import type { FlowsealTestLaunch, FlowsealTestMode } from "$lib/api/types";
 import { get } from "svelte/store";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { commands } from "$lib/api/commands";
@@ -22,6 +23,7 @@ interface NetworkTestControllerOptions {
 
 export class NetworkTestController {
   launching = $state(false);
+  flowsealMode = $state<FlowsealTestMode>("standard");
   details = $state<TestResult | null>(null);
   selectionOpen = $state(false);
   selectionSearch = $state("");
@@ -47,7 +49,8 @@ export class NetworkTestController {
       this.options.setError(get(t)("test.noExecutable"));
       return;
     }
-    await this.launch(() => runAllPresetTest(candidates));
+    const mode = presets[0]?.engine === "zapret2" ? this.flowsealMode : undefined;
+    await this.launch(() => runAllPresetTest(candidates, mode));
   }
 
   openSelection(activeProfile: Profile | null) {
@@ -64,13 +67,15 @@ export class NetworkTestController {
       : [...this.selectedPresetIds, presetId];
   }
 
-  async testSelected() {
+  async testSelected(launch?: FlowsealTestLaunch, engine?: Preset["engine"] | null) {
     if (this.selectedPresetIds.length === 0) {
       this.options.setError(get(t)("test.selectAtLeastOne"));
       return;
     }
-    this.selectionOpen = false;
-    await this.launch(() => runSelectedPresetTests(this.selectedPresetIds));
+    await this.launch(async () => {
+      await runSelectedPresetTests(this.selectedPresetIds, launch, engine === "zapret2" ? this.flowsealMode : undefined);
+      this.selectionOpen = false;
+    });
   }
 
   private async launch(action: () => Promise<void>) {

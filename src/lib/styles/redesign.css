@@ -8,6 +8,19 @@
   animation: none;
 }
 .utility-window.zui-redesign::before { display: none; }
+.utility-window.zui-redesign.has-custom-background {
+  background-image:
+    linear-gradient(110deg, color-mix(in srgb, var(--window) 92%, transparent), color-mix(in srgb, var(--window) 57%, transparent)),
+    var(--custom-background);
+  background-position: center;
+  background-size: cover;
+}
+.has-custom-background .home-hero {
+  background: color-mix(in srgb, var(--hero) 83%, transparent);
+}
+.has-custom-background .home-service {
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
 
 .app-rail {
   width: 208px;

@@ -1,5 +1,8 @@
 <script lang="ts">
   import { RotateCw } from "@lucide/svelte";
+  import BackgroundSetting from "./BackgroundSetting.svelte";
+  import AccentColorDialog from "./AccentColorDialog.svelte";
+  import { normalizeAccentHex } from "$lib/shared/lib/accentColor";
   import OptionDropdown, { type DropdownOption } from "$lib/components/OptionDropdown.svelte";
   import type { Settings, UpdateCheck } from "$lib/api/types";
   import { settings } from "$lib/stores/settings";
@@ -43,6 +46,9 @@
     { value: "taskbar", label: $t("minimize.taskbar"), hint: $t("minimize.taskbarHint") },
     { value: "tray", label: $t("minimize.tray"), hint: $t("minimize.trayHint") }
   ]);
+  let customEditor = $state<string | null>(null);
+  const customAccent = $derived(normalizeAccentHex($settings.customAccent));
+  const currentAccent = $derived($settings.accent === "custom" && !customAccent ? "coral" : $settings.accent);
   const accentOptions = $derived.by((): DropdownOption[] => [
     { value: "coral", label: $t("accent.coral"), color: "#ff8860" },
     { value: "cyan", label: $t("accent.cyan"), color: "#25c7d9" },
@@ -54,8 +60,17 @@
     { value: "pink", label: $t("accent.pink"), color: "#ec5ead" },
     { value: "red", label: $t("accent.red"), color: "#ef5b5b" },
     { value: "orange", label: $t("accent.orange"), color: "#f97316" },
-    { value: "amber", label: $t("accent.amber"), color: "#e5ae38" }
+    { value: "amber", label: $t("accent.amber"), color: "#e5ae38" },
+    { value: "custom", label: $t("accent.custom"), color: customAccent ?? "#ff8860", hint: customAccent ?? undefined }
   ]);
+
+  function changeAccent(accent: string) {
+    if (accent === "custom") {
+      customEditor = customAccent ?? normalizeAccentHex(accentOptions.find((item) => item.value === currentAccent)?.color) ?? "#FF8860";
+      return;
+    }
+    return onUpdateSettings({ accent });
+  }
 </script>
 
 <section class="settings-card general-settings-card">
@@ -69,6 +84,7 @@
       onChange={(theme) => onUpdateSettings({ theme: theme as Settings["theme"] })}
     />
   </div>
+  <BackgroundSetting />
   <div class="setting-dropdown-row">
     <span id="setting-language">{$t("settings.language")}</span>
     <OptionDropdown
@@ -108,8 +124,8 @@
     <OptionDropdown
       labelledBy="setting-accent"
       options={accentOptions}
-      value={$settings.accent}
-      onChange={(accent) => onUpdateSettings({ accent })}
+      value={currentAccent}
+      onChange={changeAccent}
     />
   </div>
   <label class="check-row">
@@ -149,6 +165,12 @@
     {$t("settings.checkUpdatesOnLaunch")}
   </label>
 </section>
+
+{#if customEditor}
+  <AccentColorDialog initialColor={customEditor}
+    onApply={(color) => onUpdateSettings({ accent: "custom", customAccent: color })}
+    onClose={() => (customEditor = null)} />
+{/if}
 
 <section class="settings-card update-card">
     <div>

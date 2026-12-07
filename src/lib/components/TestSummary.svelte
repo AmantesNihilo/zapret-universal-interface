@@ -36,6 +36,7 @@
     if (stopping) return $t("test.stoppingText");
     if (live) return progress?.currentTarget ?? "";
     if (abortReason === "processExited") return $t("test.processExitedExternal");
+    if (abortReason?.startsWith("Flowseal: ")) return abortReason;
     if (abortReason) return $t("test.abortedGeneric");
     if (cancelled) return $t("test.cancelledByUser");
     if (latestResult) return $t("test.completedAt", { time: formatUnixTime(latestResult.finishedAt, $settings.language) });

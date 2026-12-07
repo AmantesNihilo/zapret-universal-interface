@@ -1,6 +1,6 @@
 [package]
 name = "zui"
-version = "2.3.0-rc.1"
+version = "2.3.0-rc.2"
 description = "ZUI zapret utility"
 authors = ["you"]
 edition = "2021"
@@ -35,6 +35,7 @@ futures-util = "0.3"
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 rand = "0.9"
 hex = "0.4"
+image = { version = "0.25", default-features = false, features = ["png"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt"] }
 tg-ws-proxy-rs = { path = "../crates/tg-ws-proxy-rs" }

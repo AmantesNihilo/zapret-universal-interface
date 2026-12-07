@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "2.3.0-rc.1",
+    [string]$Version = "2.3.0-rc.2",
     [string]$TargetDir = "",
     [string]$OutputDir = "",
     [switch]$SkipMsi

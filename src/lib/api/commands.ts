@@ -1,3 +1,4 @@
+import type { FlowsealTestLaunch, FlowsealTestMode } from "$lib/api/types";
 import { invoke } from "@tauri-apps/api/core";
 import { invokeValidated } from "./client";
 import { parseConnectivityReport, parseUpdateCheck } from "./decoders";
@@ -20,6 +21,9 @@ export const commands = {
   getAppState: () => invoke<AppState>("get_app_state"),
   getAppVersion: () => invoke<string>("get_app_version"),
   getSettings: () => invoke<Settings>("get_settings"),
+  getCustomBackground: () => invoke<ArrayBuffer>("get_custom_background"),
+  setCustomBackground: (image: ArrayBuffer) => invoke<void>("set_custom_background", image),
+  resetCustomBackground: () => invoke<void>("reset_custom_background"),
   getFlowsealFakeFiles: (engine: ZapretEngine) => invoke<string[]>("get_flowseal_fake_files", { engine }),
   saveSettings: (settingsPayload: Settings) =>
     invoke<Settings>("save_settings", { settingsPayload }),
@@ -65,10 +69,10 @@ export const commands = {
   runPresetTest: (presetId: string) => invoke<string>("run_preset_test", { presetId }),
   runBestPresetTest: (presetIds: string[], maxCount: number) =>
     invoke<string>("run_best_preset_test", { presetIds, maxCount }),
-  runAllPresetTest: (presetIds: string[]) =>
-    invoke<string>("run_all_preset_test", { presetIds }),
-  runSelectedPresetTest: (presetIds: string[]) =>
-    invoke<string>("run_selected_preset_test", { presetIds }),
+  runAllPresetTest: (presetIds: string[], flowsealMode?: FlowsealTestMode) =>
+    invoke<string>("run_all_preset_test", { presetIds, flowsealMode }),
+  runSelectedPresetTest: (presetIds: string[], launch?: FlowsealTestLaunch, flowsealMode?: FlowsealTestMode) =>
+    invoke<string>("run_selected_preset_test", { presetIds, launch, flowsealMode }),
   cancelPresetTest: () => invoke<void>("cancel_preset_test"),
   getTestResults: () => invoke<TestResult[]>("get_test_results"),
   exportTestResults: (path: string) => invoke<void>("export_test_results", { path }),

@@ -50,12 +50,15 @@
   }
 
   function capabilityStatus(targets: TestTargetResult[], capability: ProbeCapability): ProbeStatus | null {
-    const matching = targets.filter((target) => target.capability === capability);
+    const matching = targets.filter((target) => target.capability === capability && !target.diagnostic);
     if (matching.length === 0) return null;
     if (matching.some((target) => target.probeStatus === "failed")) return "failed";
     if (matching.some((target) => target.probeStatus === "inconclusive" || target.probeStatus === "cancelled")) return "inconclusive";
     return "passed";
   }
+
+  const media = $derived(result?.services.flatMap((service) => service.targets)
+    .find((target) => target.label === "GoogleVideo media range"));
 
   const matrixCapabilities: ProbeCapability[] = ["webApi", "cdnMedia", "websocket", "udpVoice", "http3", "dns", "transport", "generic"];
 
@@ -92,7 +95,7 @@
     <div class="test-details-head">
       <div>
         <h3 title={result.presetName}>{result.presetName}</h3>
-        <p><span class="semantic-chip" data-tone={result.recommendation === "recommended" ? "success" : result.recommendation === "partial" ? "warning" : "error"}>{recommendationLabel(result.recommendation)}</span> · {modeLabel(result.mode)}</p>
+        <p><span class="semantic-chip" data-tone={result.recommendation === "recommended" ? "success" : result.recommendation === "partial" ? "warning" : "error"}>{result.flowsealTest ? $t(result.flowsealTest.mode === "dpi" ? "test.flowsealDpi" : "test.flowsealStandard") : recommendationLabel(result.recommendation)}</span> · {modeLabel(result.mode)}</p>
       </div>
       <button class="icon-button" type="button" disabled={busy} onclick={onClose} title={$t("common.close")}>
         <X size={18} />
@@ -101,6 +104,19 @@
 
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (The report scrolls independently and must be reachable by keyboard.) -->
     <div class="test-details-scroll" tabindex="0" role="region" aria-label={$t("test.details")}>
+      {#if result.flowsealTest}
+        {@const summary = result.flowsealTest}
+        <div class="test-details-meta" aria-label={$t("test.flowsealResults")}>
+          <span><strong>OK</strong>{summary.ok}</span>
+          <span><strong>{summary.mode === "dpi" ? "FAIL" : "ERR"}</strong>{summary.failed}</span>
+          <span><strong>UNSUP</strong>{summary.unsupported}</span>
+          {#if summary.mode === "dpi"}
+            <span><strong>BLOCKED</strong>{summary.blocked}</span>
+          {:else}
+            <span><strong>Ping OK / Fail</strong>{summary.pingOk} / {summary.pingFailed}</span>
+          {/if}
+        </div>
+      {:else}
       <div class="test-details-overview" class:with-baseline={Boolean(result.baseline)}>
         <div class="test-details-score">
           <div class="score-ring semantic-chip" data-tone={scoreTone(result.score)}>{result.score}</div>
@@ -125,6 +141,8 @@
         {/if}
       </div>
 
+      {/if}
+
       <div class="test-details-meta">
         <span><strong>{$t("test.version")}</strong>{result.presetVersion || "-"}</span>
         <span><strong>{$t("test.cachedAt")}</strong>{formatUnixTime(result.cachedAt || result.finishedAt, $settings.language)}</span>
@@ -135,19 +153,43 @@
         <span><strong>{$t("test.processLabel")}</strong>{$t(result.processOk ? "common.ok" : "common.fail")}</span>
       </div>
 
+      {#if result.flowsealOptions}
+        {@const options = result.flowsealOptions}
+        <h4 class="run-options-heading">{$t("flowseal.usedOptions")}</h4>
+        <div class="test-details-meta">
+          <span><strong>GameFilter</strong>{options.gameFilter === "disabled" ? $t("flowseal.off") : options.gameFilter === "all" ? "TCP + UDP" : options.gameFilter.toUpperCase()}</span>
+          {#if options.gameFilter === "tcp" || options.gameFilter === "all"}
+            <span><strong>{$t("flowseal.tcpPorts")}</strong>{options.tcpPorts}</span>
+          {/if}
+          {#if options.gameFilter === "udp" || options.gameFilter === "all"}
+            <span><strong>{$t("flowseal.udpPorts")}</strong>{options.udpPorts}</span>
+            <span><strong>{$t("flowseal.game")}</strong>{options.gameFake || $t("flowseal.default")}</span>
+          {/if}
+          <span><strong>IPSet</strong>{$t(options.ipSet === "none" ? "flowseal.ipsetNone" : options.ipSet === "loaded" ? "flowseal.ipsetLoaded" : "flowseal.ipsetAny")}</span>
+          {#if result.engine === "zapret2"}
+            <span><strong>YouTube WS</strong>{options.youtubeWs === "disabled" ? $t("flowseal.off") : "ws-" + options.youtubeWs}</span>
+          {/if}
+          <span><strong>{$t("flowseal.discord")}</strong>{options.discordFake || $t("flowseal.default")}</span>
+        </div>
+      {/if}
+
+      {#if media}
+        <p class="run-options-heading">{$t(media.probeStatus === "passed" ? "flowseal.mediaConfirmed" : "flowseal.mediaNotConfirmed")}</p>
+      {/if}
+
       <div class="test-details-list">
         {#each result.services as service}
           <article class="test-service-card">
             <header>
               <strong>{service.name}</strong>
-              <span class:passed={service.status === "passed"} class:partial={service.status === "partial"} class:failed={service.status === "failed"}>
+              {#if !result.flowsealTest}<span class:passed={service.status === "passed"} class:partial={service.status === "partial"} class:failed={service.status === "failed"}>
                 {service.ok}/{service.total}
-              </span>
+              </span>{/if}
             </header>
             {#if service.errors.length > 0}
               <p class="failed">{service.errors.join(" · ")}</p>
             {/if}
-            <div class="capability-matrix" aria-label={$t("test.capabilityMatrix")}>
+            {#if !result.flowsealTest}<div class="capability-matrix" aria-label={$t("test.capabilityMatrix")}>
               {#each matrixCapabilities as capability}
                 {@const status = capabilityStatus(service.targets, capability)}
                 {#if status}
@@ -157,7 +199,7 @@
                   </div>
                 {/if}
               {/each}
-            </div>
+            </div>{/if}
             <div>
               {#each service.targets as target}
                 {@const baseline = result.baseline?.targets.find((probe) => probe.targetId === target.targetId)}
@@ -166,17 +208,17 @@
                   <div class="target-body">
                     <div class="target-title-line">
                       <strong>{target.label || target.url}</strong>
-                      <small class="protocol-chip">{capabilityLabel(target.capability)}</small>
+                      {#if !result.flowsealTest}<small class="protocol-chip">{capabilityLabel(target.capability)}</small>{/if}
                     </div>
                     <small>{target.url}</small>
                     {#if target.finalUrl && target.finalUrl !== target.url}<small>{$t("test.finalUrl")}: {target.finalUrl}</small>{/if}
-                    <small>{targetMeta(target)}</small>
+                    {#if !result.flowsealTest}<small>{targetMeta(target)}</small>
                     <small>
                       {$t("test.probeWeight")}: {target.weight}
                       {#if target.required} · {$t("test.requiredProbe")}{/if}
                       {#if target.diagnostic} · {$t("test.diagnosticProbe")}{/if}
                     </small>
-                    {#if target.reasonCode}<small>{$t("test.reasonCode")}: {target.reasonCode}</small>{/if}
+                    {#if target.reasonCode}<small>{$t("test.reasonCode")}: {target.reasonCode}</small>{/if}{/if}
                     {#if baseline}
                       <details class="baseline-probe">
                         <summary>{$t("test.beforePreset")} · {probeStatusLabel(baseline.probeStatus)}</summary>
@@ -197,7 +239,7 @@
                       <div class="probe-steps">
                         {#each target.steps as step}
                           <span class:passed={step.status === "passed"} class:failed={step.status === "failed"} class:inconclusive={step.status === "inconclusive"}>
-                            <strong>{step.stage.toUpperCase()}</strong>
+                            <strong>{result.flowsealTest ? probeStatusLabel(step.status) : step.stage.toUpperCase()}</strong>
                             <small>{step.detail}{step.latencyMs != null ? ` · ${step.latencyMs} ms` : ""}</small>
                           </span>
                         {/each}
@@ -218,8 +260,12 @@
     {#if onUse}
       {@const current = result}
       <footer class="redesign-dialog-actions">
-        <button class="primary-button" type="button" disabled={applyDisabled || busy} onclick={() => onUse?.(current)}><Check size={16} /> {$t("test.applyPreset")}</button>
+        <button class="primary-button" type="button" disabled={applyDisabled || busy} onclick={() => onUse?.(current)}><Check size={16} /> {$t(result.flowsealOptions ? "flowseal.applyTested" : "test.applyPreset")}</button>
       </footer>
     {/if}
   </DesktopDialog>
 {/if}
+
+<style>
+  .run-options-heading { margin: 0; overflow-wrap: anywhere; }
+</style>

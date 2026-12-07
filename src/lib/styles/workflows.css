@@ -31,7 +31,6 @@
   overflow: hidden;
 }
 .workflow-empty { padding: 14px; border: 1px dashed var(--line); border-radius: var(--radius-small); }
-.desktop-dialog .target-editor-list { max-height: 46vh; }
 .desktop-dialog .target-editor-list article { background: var(--tile); }
 .desktop-dialog .target-editor-list article small { overflow-wrap: anywhere; white-space: normal; }
 .desktop-dialog .custom-target-form {

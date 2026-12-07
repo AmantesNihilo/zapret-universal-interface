@@ -3,7 +3,8 @@
   import { cubicOut } from "svelte/easing";
   import { motionDuration } from "$lib/uiActivity";
   import { ChevronDown, Cpu, Download, FileText, SlidersHorizontal, Upload, X } from "@lucide/svelte";
-  import type { FlowsealOptions, Preset, TestResult, TestTargetConfig, ZapretEngine } from "$lib/api/types";
+  import OptionDropdown, { type DropdownOption } from "$lib/components/OptionDropdown.svelte";
+  import type { FlowsealTestMode, FlowsealOptions, Preset, TestResult, TestTargetConfig, ZapretEngine } from "$lib/api/types";
   import FlowsealSettings from "./FlowsealSettings.svelte";
   import EngineChoiceForm from "$lib/features/settings/EngineChoiceForm.svelte";
   import { scoreTone } from "./model";
@@ -15,6 +16,8 @@
 
   let {
     activeEngine,
+    flowsealMode,
+    onFlowsealModeChange,
     engineTransition,
     serviceConfigLocked,
     launchDisabled,
@@ -41,6 +44,8 @@
     onEditTargets
   }: {
     activeEngine: ZapretEngine | null;
+    flowsealMode: FlowsealTestMode;
+    onFlowsealModeChange: (mode: FlowsealTestMode) => void;
     engineTransition: ZapretEngine | null;
     serviceConfigLocked: boolean;
     launchDisabled: boolean;
@@ -66,6 +71,13 @@
     onTargetsExpandedChange: (value: boolean) => void;
     onEditTargets: () => void;
   } = $props();
+
+  const modeLabelId = $props.id();
+  const flowsealModes = $derived<DropdownOption<FlowsealTestMode>[]>([
+    { value: "standard", label: $t("test.flowsealStandard") },
+    { value: "dpi", label: $t("test.flowsealDpi") }
+  ]);
+  const withFlowsealResults = $derived(displayedResults.some((result) => result.flowsealTest));
 </script>
 
 <section class="test-section">
@@ -110,6 +122,14 @@
           <section class="settings-card">
             <h3>{$t(launching || $testRunning || $testStopping ? "test.runControls" : "test.launchTitle")}</h3>
             {#if zapretRunning && !$testRunning}<small class="muted-text">{$t("test.stopZapretFirst")}</small>{/if}
+            {#if activeEngine === "zapret2"}
+              <div class="field-group">
+                <span id={modeLabelId}>{$t("test.mode")}</span>
+                <OptionDropdown options={flowsealModes} value={flowsealMode} labelledBy={modeLabelId}
+                  disabled={launching || $testRunning || $testStopping} onChange={onFlowsealModeChange} />
+                {#if flowsealMode === "dpi"}<small class="muted-text">{$t("test.flowsealDpiIpSet")}</small>{/if}
+              </div>
+            {/if}
             <div class="test-board-actions">
               {#if launching || $testRunning || $testStopping}
                 <button class="secondary-button test-stop-action" type="button" disabled={!$testRunning || $testStopping} onclick={onStop}>
@@ -124,6 +144,12 @@
           {#key activeEngine}
             <FlowsealSettings engine={activeEngine} locked={launchDisabled || launching || $testRunning || $testStopping} onSave={onSaveFlowseal} />
           {/key}
+          {#if activeEngine === "zapret2"}
+            <section class="settings-card test-board-targets">
+              <h3>{$t("test.targets")}</h3>
+              <p class="muted-text">{$t(flowsealMode === "dpi" ? "test.flowsealDpiTargets" : "test.flowsealStandardTargets")}</p>
+            </section>
+          {:else}
           <section class="settings-card test-board-targets">
             <div class="section-title-row">
               <div><h3>{$t("test.targets")}</h3><small class="muted-text">{$t("test.enabledCount", { count: effectiveTargets.filter((target) => target.enabled).length })}</small></div>
@@ -136,6 +162,7 @@
               </details>
             {/if}
           </section>
+          {/if}
           <details class="test-caveat" open={realityExpanded} ontoggle={(event) => onRealityExpandedChange(event.currentTarget.open)}>
             <summary>{$t("test.realityTitle")}</summary>
             <p>{$t("test.realityText")}</p>
@@ -143,7 +170,7 @@
         </div>
         <section class="test-board-results">
           <header class="section-title-row">
-            <div><h3>{$t("test.recentResults")}</h3><small class="muted-text">{$t("test.scoreOutOf100")}</small></div>
+            <div><h3>{$t("test.recentResults")}</h3><small class="muted-text">{$t(withFlowsealResults ? "test.flowsealResults" : "test.scoreOutOf100")}</small></div>
             <div class="test-head-actions">
               <button class="icon-button" type="button" title={$t("test.export")} aria-label={$t("test.export")} disabled={$testRunning || $testStopping || $testResults.length === 0} onclick={onExport}><Download size={16} /></button>
               <button class="icon-button" type="button" title={$t("test.import")} aria-label={$t("test.import")} disabled={$testRunning || $testStopping} onclick={onImport}><Upload size={16} /></button>
@@ -152,12 +179,15 @@
           {#if displayedResults.length === 0}
             <p class="test-board-empty muted-text">{$t("test.noResults")}</p>
           {:else}
-            <div class="test-board-table-head"><span>{$t("test.presetColumn")}</span><span>{$t("test.score")}</span></div>
+            <div class="test-board-table-head"><span>{$t("test.presetColumn")}</span><span>{$t(withFlowsealResults ? "common.ok" : "test.score")}</span></div>
             <ul class="test-board-rows">
               {#each displayedResults as result}
                 <li>
-                  <span title={result.presetName}>{result.presetName}</span>
-                  <strong class="semantic-chip" data-tone={scoreTone(result.score)}>{result.score}</strong>
+                  <span title={result.presetName}>
+                    {result.presetName}
+                    {#if result.flowsealCombination}<small> · #{result.id.split("-").at(-1)}</small>{/if}
+                  </span>
+                  <strong class="semantic-chip" data-tone={scoreTone(result.score)}>{result.flowsealTest?.ok ?? (withFlowsealResults ? "—" : result.score)}</strong>
                   <button class="icon-button" type="button" title={$t("test.details")} aria-label={$t("test.details") + ": " + result.presetName} onclick={() => onDetails(result)}><FileText size={17} /></button>
                 </li>
               {/each}

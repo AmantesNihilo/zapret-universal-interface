@@ -1,3 +1,5 @@
+import { compareTestResults } from "$lib/features/network-test/model";
+import type { FlowsealTestLaunch, FlowsealTestMode } from "$lib/api/types";
 import { get, writable } from "svelte/store";
 import { commands } from "$lib/api/commands";
 import {
@@ -63,10 +65,15 @@ export async function bindTestEvents() {
     currentProgress.set(progress);
   });
   const unlistenPresetFinished = await onTestPresetFinished((result) => {
-    testResults.update((items) => [...items, result].slice(-MAX_STORED_RESULTS));
-    batchRecommendations.update((items) =>
-      [...items, result].sort((a, b) => b.score - a.score || b.ok - a.ok)
-    );
+    const previous = get(batchRecommendations);
+    const ranked = [...previous, result].sort(compareTestResults);
+    const removed = ranked[MAX_STORED_RESULTS];
+    batchRecommendations.set(ranked.slice(0, MAX_STORED_RESULTS));
+    if (result.flowsealCombination && removed?.id === result.id) return;
+    testResults.update((items) => [
+      ...items.filter((item) => !result.flowsealCombination || item.id !== removed?.id),
+      result
+    ].slice(-MAX_STORED_RESULTS));
   });
   const unlistenFinished = await onTestFinished((result) => {
     testResults.update((items) => [...items, result].slice(-MAX_STORED_RESULTS));
@@ -129,12 +136,12 @@ export async function runBestPresetTest(presetIds: string[], maxCount = 12) {
   await commands.runBestPresetTest(presetIds, maxCount);
 }
 
-export async function runAllPresetTest(presetIds: string[]) {
-  await commands.runAllPresetTest(presetIds);
+export async function runAllPresetTest(presetIds: string[], flowsealMode?: FlowsealTestMode) {
+  await commands.runAllPresetTest(presetIds, flowsealMode);
 }
 
-export async function runSelectedPresetTests(presetIds: string[]) {
-  await commands.runSelectedPresetTest(presetIds);
+export async function runSelectedPresetTests(presetIds: string[], launch?: FlowsealTestLaunch, flowsealMode?: FlowsealTestMode) {
+  await commands.runSelectedPresetTest(presetIds, launch, flowsealMode);
 }
 
 export async function cancelPresetTest() {

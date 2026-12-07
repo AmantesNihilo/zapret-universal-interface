@@ -120,6 +120,21 @@
   --neutral-ink: #514a44;
 }
 
+:root[data-accent="custom"] {
+  --accent: var(--custom-accent, #ff8860);
+  --accent-contrast: var(--custom-accent-ink, #211512);
+}
+
+:root[data-accent="custom"]:is([data-theme="dark"], [data-theme="oled"]) {
+  --nav-ink: var(--custom-nav-ink, #30211a);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"][data-accent="custom"] {
+    --nav-ink: var(--custom-nav-ink, #30211a);
+  }
+}
+
 :root[data-accent="coral"] { --accent: #ff8860; }
 :root[data-accent="green"] {
   --accent: #48c774;

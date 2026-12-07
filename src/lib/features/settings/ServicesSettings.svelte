@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
   import { Cpu, FolderOpen, RotateCw } from "@lucide/svelte";
-  import type { Diagnostics, Preset, Profile, ZapretEngine } from "$lib/api/types";
+  import type { Diagnostics, FlowsealOptions, Preset, Profile, ZapretEngine } from "$lib/api/types";
+  import FlowsealSettings from "$lib/features/network-test/FlowsealSettings.svelte";
   import PresetDropdown from "$lib/components/PresetDropdown.svelte";
   import TelegramSettings from "$lib/features/settings/TelegramSettings.svelte";
   import { t } from "$lib/stores/i18n";
@@ -16,6 +17,7 @@
     diagnostics,
     tgProxySecret,
     onUpdateProfile,
+    onSaveFlowseal,
     onBeginEngineChange,
     onConfigureZapret,
     onOpenResources,
@@ -31,6 +33,7 @@
     diagnostics: Diagnostics | null;
     tgProxySecret: string;
     onUpdateProfile: ComponentProps<typeof TelegramSettings>["onUpdate"];
+    onSaveFlowseal: (engine: ZapretEngine, options: FlowsealOptions) => Promise<void>;
     onBeginEngineChange: () => void;
     onConfigureZapret: () => void;
     onOpenResources: () => void | Promise<void>;
@@ -71,6 +74,7 @@
           onSelect={(presetId) => onUpdateProfile({ zapretPresetId: presetId })}
         />
       </div>
+      <FlowsealSettings engine={activeEngine} locked={serviceConfigLocked} onSave={onSaveFlowseal} embedded />
     {:else}
       <button class="primary-button" type="button" onclick={onConfigureZapret}>
         <Cpu size={16} /> {$t("engine.configure")}

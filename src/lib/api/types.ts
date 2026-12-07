@@ -65,9 +65,17 @@ export type FlowsealOptions = {
   gameFake: string;
 };
 
+export type FlowsealAxis = "gameFilter" | "ipSet" | "youtubeWs" | "discordFake" | "gameFake";
+
+export type FlowsealTestLaunch = {
+  options: FlowsealOptions;
+  axes: FlowsealAxis[];
+};
+
 export type Settings = {
   theme: ThemeMode;
   accent: string;
+  customAccent?: string | null;
   language: string;
   layoutOrientation: LayoutOrientation;
   launchMinimized: boolean;
@@ -228,7 +236,22 @@ export type ServiceTestResult = {
   targets: TestTargetResult[];
 };
 
+export type FlowsealTestMode = "standard" | "dpi";
+
+export type FlowsealTestSummary = {
+  mode: FlowsealTestMode;
+  ok: number;
+  failed: number;
+  unsupported: number;
+  blocked: number;
+  pingOk: number;
+  pingFailed: number;
+};
+
 export type TestResult = {
+  flowsealTest?: FlowsealTestSummary;
+  flowsealOptions?: FlowsealOptions;
+  flowsealCombination?: boolean;
   schemaVersion: number;
   id: string;
   presetId: string;

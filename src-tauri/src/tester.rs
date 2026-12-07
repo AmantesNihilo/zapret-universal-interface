@@ -1,3 +1,5 @@
+pub(crate) mod flowseal_matrix;
+pub(crate) mod flowseal_suite;
 use crate::models::{
     BaselineSnapshot, FailureStage, LogSource, ProbeCapability, ProbeChange, ProbeContext,
     ProbeStatus, ProbeStepResult, TestMode, TestPhase, TestProgress, TestResult, TestTargetConfig,
@@ -5,6 +7,7 @@ use crate::models::{
 };
 use crate::state::RuntimeState;
 use crate::{json_storage, logging, paths, presets, services, settings, system_process};
+use flowseal_suite::{FlowsealTestMode, Suite};
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::process::{Command, Stdio};
@@ -161,6 +164,9 @@ fn migrate_result(result: &mut TestResult) -> bool {
 
 pub fn run_quick_test(app: AppHandle, preset_id: String) -> Result<String, String> {
     let preset = presets::find_preset(&preset_id)?;
+    if preset.engine == crate::models::ZapretEngine::Zapret2 {
+        return run_batch_preset_test(app, vec![preset_id], 1, TestMode::Selected, None, None);
+    }
     let runtime_state = app.state::<Mutex<RuntimeState>>();
     {
         let mut runtime = runtime_state.lock().unwrap();
@@ -217,6 +223,8 @@ pub fn run_quick_test(app: AppHandle, preset_id: String) -> Result<String, Strin
                 1,
                 targets,
                 Some(baseline),
+                None,
+                None,
             );
             let cancelled = is_cancelled(&runtime_state);
 
@@ -235,7 +243,7 @@ pub fn run_quick_test(app: AppHandle, preset_id: String) -> Result<String, Strin
                 let _ = thread_app.emit("test_cancelled", "cancelled");
             } else if let Some(reason) = test_abort_reason(&result) {
                 let _ = thread_app.emit("test_finished", &result);
-                let _ = thread_app.emit("test_aborted", reason);
+                let _ = thread_app.emit("test_aborted", &reason);
                 logging::push(
                     &thread_app,
                     &runtime_state,
@@ -273,15 +281,72 @@ pub fn run_best_preset_test(
     preset_ids: Vec<String>,
     max_count: usize,
 ) -> Result<String, String> {
-    run_batch_preset_test(app, preset_ids, max_count, TestMode::Selected)
+    run_batch_preset_test(app, preset_ids, max_count, TestMode::Selected, None, None)
 }
 
-pub fn run_all_preset_test(app: AppHandle, preset_ids: Vec<String>) -> Result<String, String> {
-    run_batch_preset_test(app, preset_ids, 500, TestMode::All)
+pub(crate) fn run_all_preset_test(
+    app: AppHandle,
+    preset_ids: Vec<String>,
+    flowseal_mode: Option<FlowsealTestMode>,
+) -> Result<String, String> {
+    run_batch_preset_test(app, preset_ids, 500, TestMode::All, None, flowseal_mode)
 }
 
-pub fn run_selected_preset_test(app: AppHandle, preset_ids: Vec<String>) -> Result<String, String> {
-    run_batch_preset_test(app, preset_ids, 500, TestMode::Selected)
+pub(crate) fn run_selected_preset_test(
+    app: AppHandle,
+    preset_ids: Vec<String>,
+    launch: Option<flowseal_matrix::Selection>,
+    flowseal_mode: Option<FlowsealTestMode>,
+) -> Result<String, String> {
+    run_batch_preset_test(
+        app,
+        preset_ids,
+        500,
+        TestMode::Selected,
+        launch,
+        flowseal_mode,
+    )
+}
+
+fn supports_flowseal_options(preset: &crate::models::Preset) -> bool {
+    preset.engine == crate::models::ZapretEngine::Zapret2
+        || crate::flowseal::is_bundled_classic(std::path::Path::new(&preset.path))
+}
+
+fn flowseal_preset_order(name: &str) -> String {
+    let mut key = String::new();
+    let mut digits = String::new();
+    for ch in name.chars().chain(std::iter::once(' ')) {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+        } else {
+            if !digits.is_empty() {
+                key.push_str(&format!("{digits:0>8}"));
+                digits.clear();
+            }
+            key.push(ch.to_ascii_lowercase());
+        }
+    }
+    key
+}
+
+fn compare_test_results(left: &TestResult, right: &TestResult) -> std::cmp::Ordering {
+    match (&left.flowseal_test, &right.flowseal_test) {
+        (Some(left), Some(right)) => {
+            return right
+                .ok
+                .cmp(&left.ok)
+                .then_with(|| right.ping_ok.cmp(&left.ping_ok));
+        }
+        (Some(_), None) => return std::cmp::Ordering::Less,
+        (None, Some(_)) => return std::cmp::Ordering::Greater,
+        (None, None) => {}
+    }
+    right
+        .score
+        .cmp(&left.score)
+        .then_with(|| right.ok.cmp(&left.ok))
+        .then_with(|| left.preset_name.cmp(&right.preset_name))
 }
 
 fn run_batch_preset_test(
@@ -289,7 +354,56 @@ fn run_batch_preset_test(
     preset_ids: Vec<String>,
     max_count: usize,
     mode: TestMode,
+    launch: Option<flowseal_matrix::Selection>,
+    flowseal_mode: Option<FlowsealTestMode>,
 ) -> Result<String, String> {
+    let available = presets::discover_presets()?;
+    let available_by_id: HashMap<String, crate::models::Preset> = available
+        .into_iter()
+        .map(|preset| (preset.id.clone(), preset))
+        .collect();
+    let mut selected = Vec::new();
+    for preset_id in preset_ids.into_iter().take(max_count.clamp(1, 500)) {
+        if let Some(preset) = available_by_id.get(&preset_id) {
+            selected.push(preset.clone());
+        }
+    }
+    let engine = selected
+        .first()
+        .ok_or("No presets selected for testing")?
+        .engine;
+    let is_zapret2 = engine == crate::models::ZapretEngine::Zapret2;
+    if selected.iter().any(|preset| preset.engine != engine) {
+        return Err("Select presets from one engine per test".into());
+    }
+    if flowseal_mode.is_some() && !is_zapret2 {
+        return Err("Flowseal tests require Zapret 2".into());
+    }
+    let flowseal_mode = is_zapret2.then(|| flowseal_mode.unwrap_or_default());
+    if is_zapret2 {
+        selected
+            .sort_by_cached_key(|preset| flowseal_preset_order(&format!("{}.bat", preset.name)));
+    }
+    let matrix = if let Some(mut choice) = launch {
+        if flowseal_mode == Some(FlowsealTestMode::Dpi) {
+            choice
+                .axes
+                .retain(|axis| *axis != flowseal_matrix::Axis::IpSet);
+        }
+        Some(flowseal_matrix::Matrix::new(engine, choice)?)
+    } else {
+        None
+    };
+    let variants = |preset: &crate::models::Preset| {
+        supports_flowseal_options(preset)
+            .then_some(matrix.as_ref())
+            .flatten()
+    };
+    let preset_count: usize = selected
+        .iter()
+        .map(|preset| variants(preset).map_or(1, |matrix| matrix.len()))
+        .sum();
+    let ranked = preset_count > selected.len();
     let runtime_state = app.state::<Mutex<RuntimeState>>();
     {
         let mut runtime = runtime_state.lock().unwrap();
@@ -306,22 +420,6 @@ fn run_batch_preset_test(
         runtime.test_cancelled = false;
     }
 
-    let available = presets::discover_presets()?;
-    let available_by_id: HashMap<String, crate::models::Preset> = available
-        .into_iter()
-        .map(|preset| (preset.id.clone(), preset))
-        .collect();
-    let mut selected = Vec::new();
-    for preset_id in preset_ids.into_iter().take(max_count.clamp(1, 500)) {
-        if let Some(preset) = available_by_id.get(&preset_id) {
-            selected.push(preset.clone());
-        }
-    }
-    if selected.is_empty() {
-        state_reset(&runtime_state);
-        return Err("No presets selected for testing".into());
-    }
-
     let batch_id = format!("batch-{}", unix_timestamp());
     let thread_app = app.clone();
     let thread_batch_id = batch_id.clone();
@@ -336,89 +434,137 @@ fn run_batch_preset_test(
                 &thread_app,
                 &runtime_state,
                 LogSource::Tests,
-                format!("{mode_label} started: {} presets", selected.len()),
+                format!(
+                    "{mode_label} started: {} presets, {preset_count} runs",
+                    selected.len()
+                ),
             );
 
-            let preset_count = selected.len();
-            let targets = test_targets();
-            let mut baseline = collect_baseline(
-                &thread_app,
-                &runtime_state,
-                &thread_batch_id,
-                &selected[0],
-                1,
-                preset_count,
-                targets.clone(),
-            );
+            let suite = match flowseal_mode
+                .map(|mode| Suite::prepare(mode, &runtime_state))
+                .transpose()
+            {
+                Ok(suite) => suite,
+                Err(error) => {
+                    let cancelled = is_cancelled(&runtime_state);
+                    state_reset(&runtime_state);
+                    if cancelled {
+                        let _ = thread_app.emit("test_cancelled", "cancelled");
+                    } else {
+                        logging::push(&thread_app, &runtime_state, LogSource::Tests, error.clone());
+                        let _ = thread_app.emit("test_aborted", format!("Flowseal: {error}"));
+                    }
+                    return;
+                }
+            };
+            let targets = if suite.is_none() {
+                test_targets()
+            } else {
+                Vec::new()
+            };
+            let mut baseline = suite.is_none().then(|| {
+                collect_baseline(
+                    &thread_app,
+                    &runtime_state,
+                    &thread_batch_id,
+                    &selected[0],
+                    1,
+                    preset_count,
+                    targets.clone(),
+                )
+            });
 
             let mut batch_results = Vec::new();
             let mut aborted_reason = None;
-            for (preset_index, preset) in selected.into_iter().enumerate() {
-                if is_cancelled(&runtime_state) {
-                    break;
-                }
-                if baseline_needs_refresh(&baseline) {
-                    logging::push(
+            let mut run_index = 0;
+            'batch: for preset in selected {
+                let choices = matrix
+                    .as_ref()
+                    .filter(|_| supports_flowseal_options(&preset));
+                let options: Box<dyn Iterator<Item = Option<crate::flowseal::FlowsealOptions>>> =
+                    match choices {
+                        Some(matrix) => Box::new(matrix.options().map(Some)),
+                        None => Box::new(std::iter::once(None)),
+                    };
+                for options in options {
+                    run_index += 1;
+                    if is_cancelled(&runtime_state) {
+                        break 'batch;
+                    }
+                    if baseline.as_ref().is_some_and(baseline_needs_refresh) {
+                        logging::push(
                         &thread_app,
                         &runtime_state,
                         LogSource::Tests,
                         "Network baseline expired or the adapter configuration changed; refreshing",
                     );
-                    baseline = collect_baseline(
+                        baseline = Some(collect_baseline(
+                            &thread_app,
+                            &runtime_state,
+                            &thread_batch_id,
+                            &preset,
+                            run_index,
+                            preset_count,
+                            targets.clone(),
+                        ));
+                    }
+                    let mut result = run_one_preset(
                         &thread_app,
                         &runtime_state,
-                        &thread_batch_id,
-                        &preset,
-                        preset_index + 1,
+                        format!("{}-{}", thread_batch_id, run_index),
+                        preset.clone(),
+                        mode.clone(),
+                        run_index,
                         preset_count,
                         targets.clone(),
+                        baseline.clone(),
+                        options,
+                        suite.as_ref(),
                     );
-                }
-                let result = run_one_preset(
-                    &thread_app,
-                    &runtime_state,
-                    format!("{}-{}", thread_batch_id, batch_results.len() + 1),
-                    preset,
-                    mode.clone(),
-                    preset_index + 1,
-                    preset_count,
-                    targets.clone(),
-                    Some(baseline.clone()),
-                );
-                if is_cancelled(&runtime_state) {
-                    break;
-                }
-                let _ = thread_app.emit("test_preset_finished", &result);
-                {
-                    let mut runtime = runtime_state.lock().unwrap();
-                    runtime.test_results.push(result.clone());
-                    trim_results(&mut runtime.test_results);
-                    let _ = save_results(&runtime.test_results);
-                }
-                batch_results.push(result);
-                if let Some(reason) = batch_results.last().and_then(test_abort_reason) {
-                    aborted_reason = Some(reason);
-                    break;
+                    if is_cancelled(&runtime_state) {
+                        break 'batch;
+                    }
+                    result.flowseal_combination = ranked;
+                    let _ = thread_app.emit("test_preset_finished", &result);
+                    let abort = test_abort_reason(&result).map(str::to_owned).or_else(|| {
+                        result
+                            .services
+                            .iter()
+                            .flat_map(|service| &service.targets)
+                            .find(|target| target.target_id == "flowseal-runner")
+                            .and_then(|target| target.error.as_ref())
+                            .map(|error| format!("Flowseal: {error}"))
+                    });
+                    let position = batch_results
+                        .partition_point(|item| compare_test_results(item, &result).is_le());
+                    if !ranked || position < MAX_STORED_RESULTS {
+                        let mut runtime = runtime_state.lock().unwrap();
+                        if ranked && batch_results.len() == MAX_STORED_RESULTS {
+                            if let Some(removed) = batch_results.pop() {
+                                runtime.test_results.retain(|item| item.id != removed.id);
+                            }
+                        }
+                        runtime.test_results.push(result.clone());
+                        trim_results(&mut runtime.test_results);
+                        let _ = save_results(&runtime.test_results);
+                        batch_results.insert(position, result);
+                    }
+                    if abort.is_some() {
+                        aborted_reason = abort;
+                        break 'batch;
+                    }
                 }
             }
-
-            batch_results.sort_by(|left, right| {
-                right
-                    .score
-                    .cmp(&left.score)
-                    .then_with(|| right.ok.cmp(&left.ok))
-                    .then_with(|| left.preset_name.cmp(&right.preset_name))
-            });
 
             let cancelled = is_cancelled(&runtime_state);
             state_reset(&runtime_state);
             if let Some(reason) = aborted_reason {
-                let _ = thread_app.emit("test_aborted", reason);
+                let _ = thread_app.emit("test_aborted", &reason);
                 logging::push(
                     &thread_app,
                     &runtime_state,
                     LogSource::Tests,
-                    format!("{mode_label} aborted because the zapret process exited outside ZUI"),
+                    format!("{mode_label} aborted: {reason}"),
                 );
             } else if cancelled {
                 let _ = thread_app.emit("test_cancelled", "cancelled");
@@ -477,9 +623,12 @@ fn run_one_preset(
     preset_count: usize,
     targets: Vec<Target>,
     baseline: Option<BaselineSnapshot>,
+    options: Option<crate::flowseal::FlowsealOptions>,
+    suite: Option<&Suite>,
 ) -> TestResult {
     let started_at = unix_timestamp();
-    let total_checks = planned_check_count(&targets);
+    let total_checks =
+        suite.map_or_else(|| planned_check_count(&targets), |suite| suite.target_count);
     let mut progress = TestProgress {
         test_id: test_id.clone(),
         preset_id: preset.id.clone(),
@@ -510,7 +659,27 @@ fn run_one_preset(
 
     let mut target_results = Vec::new();
     let mut process_ok = false;
-    let start_result = services::start_zapret(app, state, preset.id.clone());
+    let mut flowseal_test = None;
+    let mut options = if supports_flowseal_options(&preset) {
+        Some(options.unwrap_or_else(|| {
+            state
+                .lock()
+                .unwrap()
+                .settings
+                .flowseal
+                .for_engine(preset.engine)
+                .clone()
+        }))
+    } else {
+        None
+    };
+    if suite.is_some_and(|suite| suite.mode == FlowsealTestMode::Dpi) {
+        if let Some(options) = options.as_mut() {
+            options.ip_set = crate::flowseal::IpSet::Any;
+        }
+    }
+    let start_result =
+        services::start_zapret_with_options(app, state, preset.id.clone(), options.as_ref());
     if let Err(error) = start_result {
         logging::push(app, state, LogSource::Tests, error.clone());
         target_results.push(startup_failure_target(&preset.relative_path, error));
@@ -539,14 +708,55 @@ fn run_one_preset(
                 if !is_cancelled(state) {
                     progress.phase = TestPhase::Checking;
                     emit_progress(app, &progress);
-                    target_results = run_targets(
-                        app,
-                        state,
-                        targets,
-                        &mut progress,
-                        ProbeContext::Preset,
-                        true,
-                    );
+                    if let Some(suite) = suite {
+                        let mut health_checked_at = Instant::now();
+                        match suite.probe(|| {
+                            if is_cancelled(state) {
+                                return true;
+                            }
+                            if health_checked_at.elapsed() < std::time::Duration::from_millis(500) {
+                                return false;
+                            }
+                            health_checked_at = Instant::now();
+                            !lifecycle::is_healthy(app, state)
+                        }) {
+                            Ok((summary, rows)) => {
+                                flowseal_test = Some(summary);
+                                for row in &rows {
+                                    progress.completed_checks += 1;
+                                    match row.probe_status {
+                                        ProbeStatus::Passed => progress.passed_checks += 1,
+                                        ProbeStatus::Failed => progress.failed_checks += 1,
+                                        _ => progress.inconclusive_checks += 1,
+                                    }
+                                    let _ = app.emit("test_target_finished", row);
+                                }
+                                target_results = rows;
+                            }
+                            Err(error)
+                                if !is_cancelled(state) && lifecycle::is_healthy(app, state) =>
+                            {
+                                logging::push(app, state, LogSource::Tests, error.clone());
+                                target_results.push(TestTargetResult {
+                                    target_id: "flowseal-runner".into(),
+                                    label: "Flowseal".into(),
+                                    service: "Flowseal".into(),
+                                    error: Some(error),
+                                    ..Default::default()
+                                });
+                            }
+                            Err(_) => {}
+                        }
+                    } else {
+                        target_results = run_targets(
+                            app,
+                            state,
+                            targets,
+                            &mut progress,
+                            ProbeContext::Preset,
+                            true,
+                        );
+                    }
                     process_ok = lifecycle::is_healthy(app, state);
                     if !process_ok
                         && !target_results
@@ -574,7 +784,7 @@ fn run_one_preset(
 
     scoring::apply_baseline_comparison(&mut target_results, baseline.as_ref());
 
-    let result = build_result(
+    let mut result = build_result(
         test_id,
         preset.id.clone(),
         preset.name.clone(),
@@ -587,6 +797,18 @@ fn run_one_preset(
         baseline,
         process_ok,
     );
+    result.flowseal_options = options;
+    if let Some(summary) = flowseal_test {
+        result.ok = summary.ok;
+        result.total = summary.total();
+        result.inconclusive = summary.unsupported;
+        result.score = if result.total == 0 {
+            0
+        } else {
+            (100 * result.ok / result.total) as u8
+        };
+        result.flowseal_test = Some(summary);
+    }
 
     logging::push(
         app,
@@ -884,6 +1106,7 @@ fn http_request(
         allowed_final_hosts,
         mode,
         range,
+        follow_redirects: target.id != "youtube-video-redirect",
     }
 }
 
@@ -1313,6 +1536,21 @@ pub fn migrate_target_configs(configs: &[TestTargetConfig]) -> Vec<TestTargetCon
     manifest::migrate_configs(configs)
 }
 
+pub fn add_video_redirect_target(configs: &mut Vec<TestTargetConfig>) {
+    let target = default_target_configs()
+        .into_iter()
+        .find(|config| config.name == "YouTubeVideoRedirect");
+    if let Some(target) = target {
+        if !configs.iter().any(|config| {
+            config.name.eq_ignore_ascii_case(&target.name)
+                && config.service.eq_ignore_ascii_case(&target.service)
+                && config.value.eq_ignore_ascii_case(&target.value)
+        }) {
+            configs.push(target);
+        }
+    }
+}
+
 pub fn validate_target_configs(configs: &[TestTargetConfig]) -> Result<(), String> {
     if configs.len() > 100 {
         return Err("No more than 100 test targets are allowed".into());
@@ -1476,6 +1714,9 @@ fn build_result(
     let summary = scoring::summarize(&services, process_ok);
 
     TestResult {
+        flowseal_test: None,
+        flowseal_options: None,
+        flowseal_combination: false,
         schema_version: 3,
         id,
         preset_id,

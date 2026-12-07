@@ -223,6 +223,15 @@ pub fn start_zapret(
     state: &Mutex<RuntimeState>,
     preset_id: String,
 ) -> Result<ServiceStatus, String> {
+    start_zapret_with_options(app, state, preset_id, None)
+}
+
+pub(crate) fn start_zapret_with_options(
+    app: &AppHandle,
+    state: &Mutex<RuntimeState>,
+    preset_id: String,
+    options: Option<&crate::flowseal::FlowsealOptions>,
+) -> Result<ServiceStatus, String> {
     refresh_status(app, state);
     let already_running = {
         let runtime = state.lock().unwrap();
@@ -280,13 +289,15 @@ pub fn start_zapret(
         ),
     );
 
-    let flowseal = state
-        .lock()
-        .unwrap()
-        .settings
-        .flowseal
-        .for_engine(preset.engine)
-        .clone();
+    let flowseal = options.cloned().unwrap_or_else(|| {
+        state
+            .lock()
+            .unwrap()
+            .settings
+            .flowseal
+            .for_engine(preset.engine)
+            .clone()
+    });
     let (mut command, launch_summary) = match preset.engine {
         ZapretEngine::Classic => {
             let bundled = crate::flowseal::is_bundled_classic(Path::new(&preset.path));

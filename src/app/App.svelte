@@ -21,6 +21,7 @@
   import SupportReportDialog from "$lib/features/support/SupportReportDialog.svelte";
   import UpdateDialog from "$lib/features/updater/UpdateDialog.svelte";
   import { UpdateController } from "$lib/features/updater/updateController.svelte";
+  import { compareTestResults } from "$lib/features/network-test/model";
   import TestSelectionDialog from "$lib/features/network-test/TestSelectionDialog.svelte";
   import TestStopDialog from "$lib/features/network-test/TestStopDialog.svelte";
   import TestTargetEditorDialog from "$lib/features/network-test/TestTargetEditorDialog.svelte";
@@ -53,6 +54,8 @@
     profilesFile,
     saveProfile
   } from "$lib/stores/profiles";
+  import { accentTextColor, normalizeAccentHex } from "$lib/shared/lib/accentColor";
+  import { customBackground, loadBackground } from "$lib/stores/background";
   import { loadSettings, saveSettings, settings as settingsStore } from "$lib/stores/settings";
   import { t } from "$lib/stores/i18n";
   import { diagnostics, loadDiagnostics } from "$lib/stores/diagnostics";
@@ -80,7 +83,7 @@
   let reportText = $state("");
   let reportCopied = $state(false);
   let reportBusy = $state(false);
-  let appVersion = $state("2.3.0-rc.1");
+  let appVersion = $state("2.2.4");
   let engineTransition = $state<ZapretEngine | null>(null);
   let minimizeChoiceOpen = $state(false);
   let minimizeRememberChoice = $state(false);
@@ -122,7 +125,7 @@
     if (!latestEngineSessionId) return [];
     return engineResults
       .filter((result) => testSessionId(result) === latestEngineSessionId)
-      .sort((left, right) => right.score - left.score || right.ok - left.ok);
+      .sort(compareTestResults);
   });
   const displayedEngineResults = $derived(
     $testRunning && $batchRecommendations.length > 0
@@ -201,9 +204,26 @@
   $effect(() => {
     if (typeof document === "undefined") return;
     document.documentElement.dataset.theme = $settingsStore.theme;
-    document.documentElement.dataset.accent = $settingsStore.accent;
+    const root = document.documentElement;
+    const custom = normalizeAccentHex($settingsStore.customAccent);
+    const accent = $settingsStore.accent;
+    if (accent === "custom" && custom) {
+      root.style.setProperty("--custom-accent", custom);
+      root.style.setProperty("--custom-accent-ink", accentTextColor(custom));
+      root.style.setProperty("--custom-nav-ink", accentTextColor(custom, "#EFE3D8"));
+      root.dataset.accent = "custom";
+    } else {
+      root.style.removeProperty("--custom-accent");
+      root.style.removeProperty("--custom-accent-ink");
+      root.style.removeProperty("--custom-nav-ink");
+      root.dataset.accent = accent === "custom" ? "coral" : accent;
+    }
     document.documentElement.dataset.layout = "landscape";
     document.documentElement.lang = $settingsStore.language || "ru";
+  });
+
+  $effect(() => {
+    void loadBackground().catch((reason) => console.warn("Could not load the custom background:", reason));
   });
 
   $effect(() => {
@@ -360,6 +380,10 @@
     await Promise.all([loadSettings(), loadPresets(), loadDiagnostics()]);
   }
 
+  async function saveFlowsealOptions(engine: ZapretEngine, options: NonNullable<TestResult["flowsealOptions"]>) {
+    await updateSettings({ flowseal: { ...get(settingsStore).flowseal, [engine]: options } });
+  }
+
   async function selectPreset(preset: Preset) {
     await updateProfile({ zapretEngine: preset.engine, zapretPresetId: preset.id });
   }
@@ -514,7 +538,8 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <main class="shell" onpointerdown={startWindowDrag}>
-  <section class="utility-window zui-redesign">
+  <section class="utility-window zui-redesign" class:has-custom-background={Boolean($customBackground)}
+    style:--custom-background={$customBackground ? 'url("' + $customBackground + '")' : undefined}>
     <AppSidebar {view} collapsed={railCollapsed} onNavigate={(next) => (view = next)} onToggle={() => (railCollapsed = !railCollapsed)} />
     <div class="app-pane">
       <header class="app-chrome" data-window-drag>
@@ -574,6 +599,7 @@
               diagnostics={$diagnostics}
               {tgProxySecret}
               onUpdateProfile={updateProfile}
+              onSaveFlowseal={saveFlowsealOptions}
               onBeginEngineChange={beginEngineChange}
               onConfigureZapret={configureZapret}
               onOpenResources={() => {
@@ -599,12 +625,15 @@
               onSelect={(preset) => runAction(() => selectPreset(preset))}
               onFavorite={(preset) => runAction(() => setPresetFavorite(preset.id, !preset.favorite))}
               onHidden={(preset) => runAction(() => setPresetHidden(preset.id, !preset.hidden))}
-            />{/if}
+            />
+              {/if}
             {/if}
           </SettingsView>
         {:else if view === "test"}
           <NetworkTestSettings
               {activeEngine}
+              flowsealMode={networkTest.flowsealMode}
+              onFlowsealModeChange={(mode) => (networkTest.flowsealMode = mode)}
               {engineTransition}
               {serviceConfigLocked}
               launchDisabled={testLaunchBlocked}
@@ -618,10 +647,7 @@
               realityExpanded={networkTest.realityExpanded}
               targetsExpanded={networkTest.targetsExpanded}
               onChooseEngine={(engine) => runAction(() => chooseZapretEngine(engine))}
-              onSaveFlowseal={async (engine, options) => {
-                const saved = get(settingsStore).flowseal;
-                await updateSettings({ flowseal: { ...saved, [engine]: options } });
-              }}
+              onSaveFlowseal={saveFlowsealOptions}
               onBeginEngineChange={beginEngineChange}
               onExport={() => networkTest.exportResults()}
               onImport={() => networkTest.importResults()}
@@ -703,11 +729,16 @@
       open={networkTest.selectionOpen}
       search={networkTest.selectionSearch}
       presets={selectableTestPresets}
+      allPresets={enginePresets}
+      engine={activeEngine}
+      flowsealMode={networkTest.flowsealMode}
+      launching={networkTest.launching}
+      {error}
       selectedIds={networkTest.selectedPresetIds}
       onSearchChange={(value) => (networkTest.selectionSearch = value)}
       onToggle={(presetId) => networkTest.togglePreset(presetId)}
       onSelectAll={() => (networkTest.selectedPresetIds = selectableTestPresets.map((preset) => preset.id))}
-      onStart={() => networkTest.testSelected()}
+      onStart={(launch) => networkTest.testSelected(launch, activeEngine)}
       onClose={() => (networkTest.selectionOpen = false)}
     />
 
@@ -755,6 +786,8 @@
       applyDisabled={serviceConfigLocked || !(networkTest.details && matchesCurrentPreset(networkTest.details))}
       onUse={async (result) => {
         await runAction(async () => {
+          if (!matchesCurrentPreset(result)) return;
+          if (result.flowsealOptions) await saveFlowsealOptions(result.engine, result.flowsealOptions);
           await useRecommendedPreset(result.presetId);
           networkTest.details = null;
         });

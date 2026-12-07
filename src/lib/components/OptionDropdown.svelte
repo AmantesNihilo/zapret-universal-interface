@@ -1,4 +1,13 @@
-<script lang="ts">
+<script module lang="ts">
+  export type DropdownOption<Value extends string = string> = {
+    value: Value;
+    label: string;
+    hint?: string;
+    color?: string;
+  };
+</script>
+
+<script lang="ts" generics="Value extends string">
   import { onMount } from "svelte";
   import { fade, fly } from "svelte/transition";
   import { quintOut } from "svelte/easing";
@@ -6,31 +15,27 @@
   import { getDropdownPlacement } from "$lib/shared/ui/dropdownPlacement";
   import { Check, ChevronDown } from "@lucide/svelte";
 
-  export type DropdownOption = {
-    value: string;
-    label: string;
-    hint?: string;
-    color?: string;
-  };
-
   let {
     options,
     value,
     labelledBy,
     disabled = false,
+    compact = false,
     onChange
   }: {
-    options: DropdownOption[];
-    value: string;
+    options: DropdownOption<Value>[];
+    value: Value;
     labelledBy?: string;
     disabled?: boolean;
-    onChange: (value: string) => void;
+    compact?: boolean;
+    onChange: (value: Value) => void;
   } = $props();
 
   const selectedId = $props.id();
   let open = $state(false);
   let placement = $state<{ upward: boolean; space: number }>();
   let root: HTMLDivElement;
+  let trigger: HTMLButtonElement;
   const selected = $derived(options.find((option) => option.value === value) ?? options[0]);
 
   onMount(() => {
@@ -38,7 +43,11 @@
       if (!root?.contains(event.target as Node)) open = false;
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") open = false;
+      if (event.key !== "Escape" || !open || event.defaultPrevented) return;
+      const focusIsInside = root.contains(document.activeElement);
+      if (focusIsInside || root.closest("dialog[open]")) event.preventDefault();
+      open = false;
+      if (focusIsInside) trigger.focus();
     };
 
     document.addEventListener("pointerdown", closeOutside);
@@ -49,9 +58,10 @@
     };
   });
 
-  function choose(nextValue: string) {
+  function choose(nextValue: Value) {
     onChange(nextValue);
     open = false;
+    trigger.focus();
   }
 </script>
 
@@ -59,9 +69,11 @@
   <button
     class:open
     class="option-dropdown-button"
+    bind:this={trigger}
     type="button"
     disabled={disabled}
     aria-expanded={open}
+    aria-controls={open ? selectedId + "-menu" : undefined}
     aria-labelledby={labelledBy ? `${labelledBy} ${selectedId}` : undefined}
     onclick={(event) => {
       if (!open) placement = getDropdownPlacement(event.currentTarget);
@@ -73,13 +85,13 @@
     {/if}
     <span class="option-copy" id={selectedId}>
       <strong>{selected?.label}</strong>
-      {#if selected?.hint}<small>{selected.hint}</small>{/if}
+      {#if selected?.hint && !compact}<small>{selected.hint}</small>{/if}
     </span>
     <ChevronDown class="option-chevron" size={17} />
   </button>
 
   {#if open}
-    <div class="option-dropdown-menu" in:fly={{ y: placement?.upward ? 4 : -4, duration: motionDuration(175), easing: quintOut }} out:fade={{ duration: motionDuration(110) }}>
+    <div class="option-dropdown-menu" id={selectedId + "-menu"} in:fly={{ y: placement?.upward ? 4 : -4, duration: motionDuration(175), easing: quintOut }} out:fade={{ duration: motionDuration(110) }}>
       {#each options as option}
         <button class:active={option.value === value} type="button" onclick={() => choose(option.value)}>
           {#if option.color}

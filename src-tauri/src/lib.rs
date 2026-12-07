@@ -1,3 +1,4 @@
+mod background;
 mod commands;
 mod conflicts;
 mod diagnostics;
@@ -41,6 +42,9 @@ pub fn run() {
             get_app_state,
             get_app_version,
             get_settings,
+            background::get_custom_background,
+            background::set_custom_background,
+            background::reset_custom_background,
             get_flowseal_fake_files,
             save_settings,
             get_profiles,

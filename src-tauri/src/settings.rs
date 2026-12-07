@@ -6,6 +6,12 @@ use std::process::{Command, Stdio};
 
 pub const WINDOWS_STARTUP_ARG: &str = "--windows-startup";
 
+fn valid_accent_hex(value: &str) -> bool {
+    value
+        .strip_prefix('#')
+        .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
 pub fn load_settings() -> Result<Settings, String> {
     paths::ensure_data_layout().map_err(|error| error.to_string())?;
     let path = paths::settings_path();
@@ -18,11 +24,25 @@ pub fn load_settings() -> Result<Settings, String> {
     let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
     match json_storage::parse::<Settings>(&text) {
         Ok(mut settings) => {
-            let migrate_targets = settings.test_targets_schema < 2;
+            if settings
+                .custom_accent
+                .as_deref()
+                .is_some_and(|value| !valid_accent_hex(value))
+            {
+                settings.custom_accent = None;
+            }
+            if settings.accent == "custom" && settings.custom_accent.is_none() {
+                settings.accent = "coral".into();
+            }
+            let migrate_targets = settings.test_targets_schema < 3;
             if migrate_targets {
-                settings.test_targets =
-                    crate::tester::migrate_target_configs(&settings.test_targets);
-                settings.test_targets_schema = 2;
+                if settings.test_targets_schema < 2 {
+                    settings.test_targets =
+                        crate::tester::migrate_target_configs(&settings.test_targets);
+                } else if !settings.test_targets.is_empty() && settings.test_targets.len() < 100 {
+                    crate::tester::add_video_redirect_target(&mut settings.test_targets);
+                }
+                settings.test_targets_schema = 3;
             }
             if text.starts_with('\u{feff}') || migrate_targets {
                 save_settings(&settings)?;
@@ -43,6 +63,14 @@ pub fn load_settings() -> Result<Settings, String> {
 }
 
 pub fn save_settings(settings: &Settings) -> Result<(), String> {
+    if settings
+        .custom_accent
+        .as_deref()
+        .is_some_and(|value| !valid_accent_hex(value))
+        || (settings.accent == "custom" && settings.custom_accent.is_none())
+    {
+        return Err("Custom accent must use #RRGGBB".into());
+    }
     paths::ensure_data_layout().map_err(|error| error.to_string())?;
     let startup_changed = std::fs::read_to_string(paths::settings_path())
         .ok()
@@ -167,6 +195,6 @@ mod tests {
     fn missing_test_target_schema_is_marked_for_migration() {
         let settings: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
         assert_eq!(settings.test_targets_schema, 0);
-        assert_eq!(Settings::default().test_targets_schema, 2);
+        assert_eq!(Settings::default().test_targets_schema, 3);
     }
 }

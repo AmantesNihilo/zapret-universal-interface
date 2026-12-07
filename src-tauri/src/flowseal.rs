@@ -58,6 +58,10 @@ impl Default for FlowsealOptions {
 }
 
 impl FlowsealOptions {
+    pub(crate) fn validate_for_engine(&self, engine: ZapretEngine) -> Result<(), String> {
+        self.validate(&resource_dir(engine))
+    }
+
     fn validate(&self, root: &Path) -> Result<(), String> {
         if !valid_ports(&self.tcp_ports) {
             return Err("GameFilter TCP: invalid port list (1–65535)".into());
