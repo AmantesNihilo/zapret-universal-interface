@@ -1,5 +1,5 @@
 import type { FlowsealTestLaunch, FlowsealTestMode } from "$lib/api/types";
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { invokeValidated } from "./client";
 import { parseConnectivityReport, parseUpdateCheck } from "./decoders";
 import type {
@@ -14,6 +14,7 @@ import type {
   Settings,
   TestResult,
   TestTargetConfig,
+  UpdateProgress,
   ZapretEngine
 } from "./types";
 
@@ -80,5 +81,8 @@ export const commands = {
   getDiagnostics: () => invoke<Diagnostics>("get_diagnostics"),
   collectSupportReport: () => invoke<string>("collect_support_report"),
   checkForUpdate: () => invokeValidated("check_for_update", parseUpdateCheck),
-  installUpdate: () => invoke<void>("install_update")
+  installUpdate: (onProgress: (progress: UpdateProgress) => void, onExit = false) => {
+    const progress = new Channel<UpdateProgress>(onProgress);
+    return invoke<void>("install_update", { progress, onExit });
+  }
 };

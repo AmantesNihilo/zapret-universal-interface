@@ -2,6 +2,7 @@ import { onDestroy } from "svelte";
 import { get } from "svelte/store";
 import { createQuery, useQueryClient, type QueryClient } from "@tanstack/svelte-query";
 import { commands } from "$lib/api/commands";
+import type { UpdateProgress } from "$lib/api/types";
 import { t } from "$lib/stores/i18n";
 import { updateQueryOptions } from "./updateQuery";
 
@@ -11,6 +12,8 @@ type CheckCycle = { manual: boolean; promise: Promise<void> };
 export class UpdateController {
   open = $state(false);
   installing = $state(false);
+  progress = $state<UpdateProgress | null>(null);
+  queued = $state(false);
   manualChecked = $state(false);
   postponedVersion = $state<string | null>(null);
 
@@ -99,13 +102,18 @@ export class UpdateController {
     return cycle.promise;
   }
 
-  async install() {
+  async install(onExit = false) {
     if (this.disposed || this.installing || this.cycle || this.checking || !this.info?.canInstall) return;
     this.installing = true;
+    this.progress = null;
     this.onError(null);
     try {
-      await this.api.installUpdate();
-      // Success hands control to the installer and exits ZUI.
+      await this.api.installUpdate((progress) => { this.progress = progress; }, onExit);
+      if (onExit) {
+        this.queued = true;
+        this.installing = false;
+        this.open = false;
+      }
     } catch (caught) {
       if (this.disposed) return;
       this.installing = false;

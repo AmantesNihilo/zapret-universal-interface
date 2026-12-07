@@ -651,6 +651,8 @@ pub struct UpdateCheck {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateAsset {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
     pub name: String,
     pub download_url: String,
     pub size: u64,

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import { focusManager, onlineManager, QueryClient } from "@tanstack/svelte-query";
-import type { UpdateCheck } from "$lib/api/types";
+import type { UpdateCheck, UpdateProgress } from "$lib/api/types";
 import { settings } from "$lib/stores/settings";
 import { createAppQueryClient } from "$lib/app/queryClient";
 import { updateQueryOptions, UPDATE_GC_TIME, UPDATE_QUERY_KEY, UPDATE_STALE_TIME } from "$lib/features/updater/updateQuery";
@@ -29,7 +29,7 @@ const mounted: { component: ReturnType<typeof mount>; target: HTMLElement; clien
 async function render(client = createAppQueryClient()) {
   const api = {
     checkForUpdate: vi.fn<() => Promise<UpdateCheck>>().mockResolvedValue(release()),
-    installUpdate: vi.fn<() => Promise<void>>().mockResolvedValue(),
+    installUpdate: vi.fn<(report: (progress: UpdateProgress) => void, onExit?: boolean) => Promise<void>>().mockResolvedValue(),
     openUrl: vi.fn<(url: string) => Promise<void>>().mockResolvedValue()
   };
   const onError = vi.fn<(message: string | null) => void>();
@@ -257,6 +257,32 @@ describe("updater query and real Svelte presentation", () => {
     await install;
     await vi.waitFor(() => expect(h.button().disabled).toBe(false));
     expect(h.target.querySelector(".notification-error")?.textContent).toContain("installer failed");
+  });
+
+  it("shows byte progress in a locked dialog and queues installation on exit", async () => {
+    const h = await render();
+    await h.updater.checkManual();
+    const pending = deferred<void>();
+    h.api.installUpdate.mockImplementationOnce((report, onExit) => {
+      expect(onExit).toBe(true);
+      report({ phase: "downloading", downloaded: 1024, total: 4096 });
+      return pending.promise;
+    });
+
+    const installing = h.updater.install(true);
+    await vi.waitFor(() => expect(h.target.querySelector("progress")?.value).toBe(25));
+    const modal = h.target.querySelector(".update-progress-panel");
+    expect(modal?.hasAttribute("open")).toBe(true);
+    expect(modal?.getAttribute("aria-busy")).toBe("true");
+    expect(modal?.textContent).toContain("1.0 KB / 4.0 KB");
+    h.updater.postpone();
+    expect(h.updater.installing).toBe(true);
+
+    pending.resolve(undefined);
+    await installing;
+    await vi.waitFor(() => expect(h.target.querySelector(".update-progress-panel")).toBeNull());
+    expect(h.updater.queued).toBe(true);
+    expect(h.card().textContent).toContain("Обновление установится при выходе");
   });
 
   it("does not install stale data during an in-flight check", async () => {

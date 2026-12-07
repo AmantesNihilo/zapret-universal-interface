@@ -15,4 +15,6 @@ pub struct RuntimeState {
     pub test_cancelled: bool,
     pub test_results: Vec<TestResult>,
     pub shutting_down: bool,
+    pub updating: bool,
+    pub queued_update: Option<crate::updater::PreparedUpdate>,
 }

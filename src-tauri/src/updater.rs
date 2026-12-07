@@ -1,10 +1,13 @@
 use crate::models::{UpdateAsset, UpdateCheck};
 use crate::paths;
+use base64::Engine;
 use reqwest::blocking::Client;
 use reqwest::header::{ACCEPT, USER_AGENT};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::io::{Read, Write};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -31,6 +34,7 @@ struct GithubAsset {
     name: String,
     browser_download_url: String,
     size: u64,
+    digest: Option<String>,
 }
 
 pub fn check() -> Result<UpdateCheck, String> {
@@ -38,73 +42,204 @@ pub fn check() -> Result<UpdateCheck, String> {
     Ok(build_update_check(release))
 }
 
-pub fn download_installer() -> Result<PathBuf, String> {
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgress {
+    pub phase: &'static str,
+    pub downloaded: u64,
+    pub total: u64,
+}
+
+pub struct PreparedUpdate {
+    directory: PathBuf,
+    artifact: PathBuf,
+    portable: bool,
+    digest: String,
+}
+
+impl Drop for PreparedUpdate {
+    fn drop(&mut self) {
+        if !self.directory.as_os_str().is_empty() {
+            let _ = std::fs::remove_dir_all(&self.directory);
+        }
+    }
+}
+
+pub fn prepare_update(mut progress: impl FnMut(UpdateProgress)) -> Result<PreparedUpdate, String> {
     let update = check()?;
-    if update.distribution != "installed" {
-        return Err("Automatic update is available only for installed builds.".into());
+    if !update.can_install {
+        return Err("No verified update package is available.".into());
     }
-    if !update.update_available {
-        return Err("No update is available.".into());
+    let portable = update.distribution == "portable";
+    let asset = if portable {
+        update.portable_asset
+    } else {
+        update.installer_asset
     }
-
-    let asset = update
-        .installer_asset
-        .as_ref()
-        .ok_or_else(|| "No installer asset was found in the latest release.".to_string())?;
+    .ok_or("Update package is missing")?;
+    let digest = asset
+        .digest
+        .as_deref()
+        .and_then(sha256_digest)
+        .ok_or("Update SHA-256 is missing")?;
     validate_download_url(&asset.download_url)?;
+    const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
+    if !(1..=MAX_DOWNLOAD).contains(&asset.size) {
+        return Err("Invalid update package size".into());
+    }
 
-    let file_name = sanitize_file_name(&asset.name);
-    let target_dir = std::env::temp_dir()
-        .join("ZUI")
-        .join("updates")
-        .join(update.latest_version.unwrap_or_else(|| "latest".into()));
-    std::fs::create_dir_all(&target_dir).map_err(|error| error.to_string())?;
-    let target = target_dir.join(file_name);
+    // Use the same volume as the application so portable updates can rename files for rollback.
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let parent = exe.parent().ok_or("Application directory is missing")?;
+    let stage_root = if portable {
+        parent.join("data").join("updates")
+    } else {
+        paths::data_dir().join("updates")
+    };
+    std::fs::create_dir_all(&stage_root).map_err(|error| error.to_string())?;
+    let directory = stage_root.join(format!("update-{:016x}", rand::random::<u64>()));
+    std::fs::create_dir(&directory).map_err(|error| error.to_string())?;
+    let artifact = directory.join(if portable { "package.zip" } else { "setup.exe" });
+    let prepared = PreparedUpdate {
+        directory,
+        artifact,
+        portable,
+        digest: digest.to_owned(),
+    };
 
+    progress(UpdateProgress {
+        phase: "downloading",
+        downloaded: 0,
+        total: asset.size,
+    });
     let client = http_client(Duration::from_secs(180))?;
     let mut response = client
         .get(&asset.download_url)
         .header(USER_AGENT, user_agent())
         .send()
-        .map_err(|error| error.to_string())?
-        .error_for_status()
+        .and_then(reqwest::blocking::Response::error_for_status)
         .map_err(|error| error.to_string())?;
-
-    let mut file = File::create(&target).map_err(|error| error.to_string())?;
-    std::io::copy(&mut response, &mut file).map_err(|error| error.to_string())?;
-    Ok(target)
+    let mut file = File::create(&prepared.artifact).map_err(|error| error.to_string())?;
+    let mut hash = Sha256::new();
+    let mut written = 0;
+    let mut buffer = [0u8; 32 * 1024];
+    let mut last_event = std::time::Instant::now();
+    loop {
+        let read = response
+            .read(&mut buffer)
+            .map_err(|error| error.to_string())?;
+        if read == 0 {
+            break;
+        }
+        written += read as u64;
+        if written > asset.size {
+            return Err("Update package is larger than expected".into());
+        }
+        file.write_all(&buffer[..read])
+            .map_err(|error| error.to_string())?;
+        hash.update(&buffer[..read]);
+        if last_event.elapsed() >= Duration::from_millis(80) {
+            progress(UpdateProgress {
+                phase: "downloading",
+                downloaded: written,
+                total: asset.size,
+            });
+            last_event = std::time::Instant::now();
+        }
+    }
+    progress(UpdateProgress {
+        phase: "verifying",
+        downloaded: written,
+        total: asset.size,
+    });
+    let actual = hex::encode(hash.finalize());
+    if written != asset.size || !actual.eq_ignore_ascii_case(digest) {
+        return Err("Update integrity check failed (SHA-256 or size)".into());
+    }
+    file.sync_all().map_err(|error| error.to_string())?;
+    Ok(prepared)
 }
 
-pub fn launch_installer(path: &Path) -> Result<(), String> {
-    if !path.exists() {
-        return Err(format!(
-            "Update installer was not found: {}",
-            path.display()
-        ));
-    }
+fn sha256_digest(value: &str) -> Option<&str> {
+    let hex = value.strip_prefix("sha256:")?;
+    (hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(hex)
+}
 
-    let extension = path
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-
-    let mut command = if extension == "msi" {
-        let mut command = Command::new("msiexec");
-        command.arg("/i").arg(path);
-        command
-    } else {
-        Command::new(path)
-    };
-
-    command
+pub fn launch_helper(
+    mut prepared: PreparedUpdate,
+    language: &str,
+    theme: &str,
+) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let powershell = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .ok_or("Windows directory is missing")?
+        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let script: Vec<u8> = include_str!("update-helper.ps1")
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let script = base64::engine::general_purpose::STANDARD.encode(script);
+    let mut helper = Command::new(powershell)
+        .args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-STA",
+            "-EncodedCommand",
+        ])
+        .arg(script)
+        .env("ZUI_UPDATE_PARENT", std::process::id().to_string())
+        .env("ZUI_UPDATE_EXE", exe)
+        .env("ZUI_UPDATE_PACKAGE", &prepared.artifact)
+        .env(
+            "ZUI_UPDATE_MODE",
+            if prepared.portable {
+                "portable"
+            } else {
+                "installed"
+            },
+        )
+        .env("ZUI_UPDATE_DIGEST", &prepared.digest)
+        .env(
+            "ZUI_UPDATE_LANG",
+            if language == "ru" { "ru" } else { "en" },
+        )
+        .env("ZUI_UPDATE_THEME", theme)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .creation_flags(0x08000000)
         .spawn()
         .map_err(|error| error.to_string())?;
+    let ready = prepared.directory.join("helper-ready.flag");
+    let deadline = std::time::Instant::now() + Duration::from_secs(12);
+    loop {
+        if let Some(status) = helper.try_wait().map_err(|error| error.to_string())? {
+            return Err(format!("Update helper closed unexpectedly ({status})"));
+        }
+        if ready.is_file() {
+            break;
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = helper.kill();
+            let _ = helper.wait();
+            return Err("The update window did not start".into());
+        }
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    prepared.directory.clear();
     Ok(())
+}
+
+pub fn report_ready() {
+    let path = std::env::var_os("ZUI_UPDATE_READY_PATH");
+    let token = std::env::var("ZUI_UPDATE_READY_TOKEN");
+    std::env::remove_var("ZUI_UPDATE_READY_PATH");
+    std::env::remove_var("ZUI_UPDATE_READY_TOKEN");
+    if let (Some(path), Ok(token)) = (path, token) {
+        let _ = std::fs::write(path, token);
+    }
 }
 
 pub fn is_allowed_release_url(url: &str) -> bool {
@@ -136,7 +271,17 @@ fn build_update_check(release: GithubRelease) -> UpdateCheck {
     let portable_asset = pick_portable_asset(&release.assets);
     let distribution = paths::distribution_mode().to_string();
     let update_available = is_newer_version(&latest_version, &current_version);
-    let can_install = distribution == "installed" && update_available && installer_asset.is_some();
+    let can_install = update_available
+        && match distribution.as_str() {
+            "installed" => installer_asset.as_ref().is_some_and(|asset| {
+                asset.kind == "setup" && asset.digest.as_deref().and_then(sha256_digest).is_some()
+            }),
+            "portable" => portable_asset.as_ref().is_some_and(|asset| {
+                asset.name.to_ascii_lowercase().ends_with(".zip")
+                    && asset.digest.as_deref().and_then(sha256_digest).is_some()
+            }),
+            _ => false,
+        };
 
     UpdateCheck {
         update_available,
@@ -207,6 +352,7 @@ fn to_update_asset(asset: &GithubAsset) -> UpdateAsset {
     };
 
     UpdateAsset {
+        digest: asset.digest.clone(),
         name: asset.name.clone(),
         download_url: asset.browser_download_url.clone(),
         size: asset.size,
@@ -223,6 +369,12 @@ fn clean_version(tag: &str) -> String {
 }
 
 fn is_newer_version(latest: &str, current: &str) -> bool {
+    if let (Ok(latest), Ok(current)) = (
+        semver::Version::parse(&clean_version(latest)),
+        semver::Version::parse(&clean_version(current)),
+    ) {
+        return latest.cmp_precedence(&current).is_gt();
+    }
     let latest_parts = parse_version_parts(latest);
     let current_parts = parse_version_parts(current);
     match (latest_parts, current_parts) {
@@ -266,21 +418,6 @@ fn trim_release_notes(value: String) -> String {
     let mut result: String = trimmed.chars().take(LIMIT).collect();
     result.push_str("...");
     result
-}
-
-fn sanitize_file_name(value: &str) -> String {
-    let sanitized: String = value
-        .chars()
-        .map(|ch| match ch {
-            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-            _ => ch,
-        })
-        .collect();
-    if sanitized.trim().is_empty() {
-        "ZUI-update.exe".into()
-    } else {
-        sanitized
-    }
 }
 
 fn validate_download_url(url: &str) -> Result<(), String> {
@@ -338,6 +475,14 @@ mod tests {
         assert!(is_newer_version("v2.1.0", "2.0.9"));
         assert!(!is_newer_version("2.0.0", "2.0.0"));
         assert!(!is_newer_version("1.9.9", "2.0.0"));
+    }
+
+    #[test]
+    fn upgrades_release_candidates_to_stable() {
+        assert!(is_newer_version("v2.3.0", "2.3.0-rc.2"));
+        assert!(is_newer_version("2.3.0-rc.10", "2.3.0-rc.2"));
+        assert!(!is_newer_version("2.3.0-rc.2", "2.3.0"));
+        assert!(!is_newer_version("2.3.0+another-build", "2.3.0"));
     }
 
     #[test]

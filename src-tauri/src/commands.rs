@@ -485,52 +485,90 @@ pub async fn check_for_update(app: AppHandle) -> Result<UpdateCheck, String> {
 }
 
 #[tauri::command]
-pub async fn install_update(app: AppHandle) -> Result<(), String> {
+pub async fn install_update(
+    app: AppHandle,
+    progress: tauri::ipc::Channel<updater::UpdateProgress>,
+    on_exit: bool,
+) -> Result<(), String> {
+    let state = app.state::<Mutex<RuntimeState>>();
     {
-        let state = app.state::<Mutex<RuntimeState>>();
-        logging::push(
-            &app,
-            &state,
-            crate::models::LogSource::App,
-            "Downloading update installer",
-        );
+        let mut runtime = state.lock().unwrap();
+        if runtime.test_running || runtime.updating || runtime.shutting_down {
+            return Err("Finish the current operation before updating ZUI".into());
+        }
+        runtime.updating = true;
     }
-    let installer_path = tauri::async_runtime::spawn_blocking(updater::download_installer)
-        .await
-        .map_err(|error| error.to_string())??;
-    {
-        let state = app.state::<Mutex<RuntimeState>>();
-        logging::push(
-            &app,
-            &state,
-            crate::models::LogSource::App,
-            format!("Update installer downloaded: {}", installer_path.display()),
-        );
+    let result = prepare_and_apply_update(&app, progress, on_exit).await;
+    if on_exit || result.is_err() {
+        let mut runtime = state.lock().unwrap();
+        runtime.updating = false;
+        if result.is_err() {
+            runtime.shutting_down = false;
+        }
+    }
+    result
+}
+
+async fn prepare_and_apply_update(
+    app: &AppHandle,
+    progress: tauri::ipc::Channel<updater::UpdateProgress>,
+    on_exit: bool,
+) -> Result<(), String> {
+    let forward = progress.clone();
+    let prepared = tauri::async_runtime::spawn_blocking(move || {
+        updater::prepare_update(|status| {
+            let _ = forward.send(status);
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    let state = app.state::<Mutex<RuntimeState>>();
+    if on_exit {
+        state.lock().unwrap().queued_update = Some(prepared);
+        return Ok(());
     }
 
+    let _ = progress.send(updater::UpdateProgress {
+        phase: "installing",
+        downloaded: 0,
+        total: 0,
+    });
     let stop_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let state = stop_app.state::<Mutex<RuntimeState>>();
-        state.lock().unwrap().shutting_down = true;
+        {
+            let mut runtime = state.lock().unwrap();
+            if runtime.test_running {
+                return Err("Stop the test before installing the update".into());
+            }
+            runtime.shutting_down = true;
+        }
         services::stop_active_profile(&stop_app, &state)
     })
     .await
     .map_err(|error| error.to_string())??;
 
-    updater::launch_installer(&installer_path)?;
-    let state = app.state::<Mutex<RuntimeState>>();
-    logging::push(
-        &app,
-        &state,
-        crate::models::LogSource::App,
-        "Update installer launched",
-    );
-
+    let (language, theme) = update_appearance(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        updater::launch_helper(prepared, &language, &theme)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     let exit_app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         exit_app.exit(0);
     });
-
     Ok(())
+}
+
+pub(crate) fn update_appearance(state: &Mutex<RuntimeState>) -> (String, String) {
+    let runtime = state.lock().unwrap();
+    let theme = match runtime.settings.theme {
+        crate::models::ThemeMode::Light => "light",
+        crate::models::ThemeMode::Oled => "oled",
+        crate::models::ThemeMode::Dark => "dark",
+        crate::models::ThemeMode::System => "system",
+    };
+    (runtime.settings.language.clone(), theme.into())
 }

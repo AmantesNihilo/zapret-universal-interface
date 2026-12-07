@@ -584,6 +584,7 @@
               updateLastChecked={updater.lastChecked}
               updateManualChecked={updater.manualChecked}
               updateInstalling={updater.installing}
+              updateQueued={updater.queued}
               onUpdateSettings={updateSettings}
               onOpenUpdate={() => (updater.open = true)}
               onCheckUpdates={() => updater.checkManual()}
@@ -718,11 +719,12 @@
       open={updater.open && !$testStopping}
       info={updater.info}
       installing={updater.installing}
+      progress={updater.progress}
       {error}
       onClose={() => { updater.postpone(); if (!updater.open) error = null; }}
       onOpenRelease={() => updater.openRelease()}
       onOpenPortable={() => updater.openPortableDownload()}
-      onInstall={() => updater.install()}
+      onInstall={(onExit) => updater.install(onExit)}
     />
 
     <TestSelectionDialog

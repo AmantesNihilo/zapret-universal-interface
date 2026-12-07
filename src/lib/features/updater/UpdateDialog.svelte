@@ -1,13 +1,14 @@
 <script lang="ts">
   import DesktopDialog from "$lib/shared/ui/DesktopDialog.svelte";
   import { Download, ExternalLink, X } from "@lucide/svelte";
-  import type { UpdateCheck } from "$lib/api/types";
+  import type { UpdateCheck, UpdateProgress } from "$lib/api/types";
   import { t } from "$lib/stores/i18n";
 
   let {
     open = false,
     info = null,
     installing = false,
+    progress = null,
     error = null,
     onClose,
     onOpenRelease,
@@ -17,11 +18,12 @@
     open?: boolean;
     info?: UpdateCheck | null;
     installing?: boolean;
+    progress?: UpdateProgress | null;
     error?: string | null;
     onClose: () => void;
     onOpenRelease: () => void | Promise<void>;
     onOpenPortable: () => void | Promise<void>;
-    onInstall: () => void | Promise<void>;
+    onInstall: (onExit?: boolean) => void | Promise<void>;
   } = $props();
 
   function formatBytes(bytes?: number | null) {
@@ -35,9 +37,25 @@
     }
     return `${size.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
   }
+
+  const percent = $derived(progress?.total ? Math.min(100, 100 * progress.downloaded / progress.total) : null);
+  const phase = $derived(progress?.phase === "verifying" ? "update.verifying"
+    : progress?.phase === "installing" ? "update.restarting" : "update.installing");
 </script>
 
-{#if open && info}
+{#if installing}
+  <DesktopDialog variant="update-progress-panel" label={$t("update.progressTitle")} busy backdropClose={false}>
+    <div class="update-progress-content" role="status" aria-live="polite">
+      <h3>{$t("update.progressTitle")}</h3>
+      <p>{$t("update.progressHint")}</p>
+      <progress max="100" value={percent ?? undefined} aria-label={$t(phase)}></progress>
+      <div class="update-progress-meta">
+        <span>{$t(phase)}</span>
+        {#if progress?.total}<span>{formatBytes(progress.downloaded)} / {formatBytes(progress.total)}</span>{/if}
+      </div>
+    </div>
+  </DesktopDialog>
+{:else if open && info}
   <DesktopDialog variant="about-panel update-panel" label={$t("update.available")} {onClose} busy={installing}>
     <header>
       <div class="about-mark" aria-hidden="true">
@@ -89,7 +107,6 @@
     {/if}
 
     {#if error}<p class="workflow-error" role="alert">{error}</p>{/if}
-    {#if installing}<p class="update-install-status" role="status">{$t("update.installing")}</p>{/if}
     <div class="update-actions">
       <button class="secondary-button" type="button" disabled={installing} onclick={onClose}>
         {$t("update.later")}
@@ -103,10 +120,22 @@
         <ExternalLink size={16} /> {$t("update.openRelease")}
       </button>
       {#if info.canInstall}
-        <button class="primary-button" type="button" disabled={installing} onclick={onInstall}>
+        <button class="secondary-button" type="button" onclick={() => onInstall(true)}>{$t("update.onExit")}</button>
+        <button class="primary-button" type="button" onclick={() => onInstall(false)}>
           <Download size={16} /> {installing ? $t("update.installing") : $t("update.install")}
         </button>
       {/if}
     </div>
   </DesktopDialog>
 {/if}
+
+<style>
+  :global(.desktop-dialog.update-progress-panel) { width: min(470px, calc(100vw - 32px)); padding: 24px; outline: none; }
+  h3 { margin: 0; font-size: 22px; }
+  p { margin: 6px 0 18px; color: var(--muted); }
+  progress { display: block; width: 100%; height: 8px; accent-color: var(--accent); }
+  progress[value] { appearance: none; }
+  progress[value]::-webkit-progress-bar { border-radius: 999px; background: var(--panel-2); }
+  progress[value]::-webkit-progress-value { border-radius: 999px; background: var(--accent); }
+  .update-progress-meta { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; color: var(--muted); }
+</style>

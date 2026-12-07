@@ -172,6 +172,10 @@ pub fn show_main_window(app: &AppHandle) {
 }
 
 fn handle_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
+    if app.state::<Mutex<RuntimeState>>().lock().unwrap().updating {
+        show_main_window(app);
+        return;
+    }
     match event.id().as_ref() {
         MENU_SHOW => show_main_window(app),
         MENU_SETTINGS => {
@@ -189,7 +193,7 @@ pub fn request_quit(app: &AppHandle) {
     let runtime_state = app.state::<Mutex<RuntimeState>>();
     {
         let mut runtime = runtime_state.lock().unwrap();
-        if runtime.shutting_down {
+        if runtime.shutting_down || runtime.updating {
             return;
         }
         runtime.shutting_down = true;
@@ -200,7 +204,21 @@ pub fn request_quit(app: &AppHandle) {
         let thread_app = cleanup_app.clone();
         let _ = tauri::async_runtime::spawn_blocking(move || {
             let state = thread_app.state::<Mutex<RuntimeState>>();
-            let _ = services::stop_active_profile(&thread_app, &state);
+            let stopped = services::stop_active_profile(&thread_app, &state);
+            let prepared = state.lock().unwrap().queued_update.take();
+            if let Some(prepared) = prepared {
+                let (language, theme) = crate::commands::update_appearance(&state);
+                if let Err(error) =
+                    stopped.and_then(|_| crate::updater::launch_helper(prepared, &language, &theme))
+                {
+                    logging::push(
+                        &thread_app,
+                        &state,
+                        crate::models::LogSource::App,
+                        format!("Scheduled update failed: {error}"),
+                    );
+                }
+            }
         })
         .await;
         cleanup_app.exit(0);

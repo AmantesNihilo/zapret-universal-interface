@@ -149,6 +149,7 @@ pub fn run() {
             {
                 tray::start_active_profile(app.handle());
             }
+            updater::report_ready();
             Ok(())
         })
         .run(tauri::generate_context!())

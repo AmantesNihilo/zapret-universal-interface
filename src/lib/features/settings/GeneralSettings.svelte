@@ -16,6 +16,7 @@
     updateLastChecked,
     updateManualChecked,
     updateInstalling,
+    updateQueued = false,
     onUpdateSettings,
     onOpenUpdate,
     onCheckUpdates
@@ -27,6 +28,7 @@
     updateLastChecked: number;
     updateManualChecked: boolean;
     updateInstalling: boolean;
+    updateQueued?: boolean;
     onUpdateSettings: (patch: Partial<Settings>) => void | Promise<void>;
     onOpenUpdate?: () => void;
     onCheckUpdates: () => void | Promise<void>;
@@ -177,7 +179,9 @@
       <h3>{$t("update.title")}</h3>
       <p class="muted-text">{$t("update.current", { version: appVersion })}</p>
       <span>
-        {#if updateInstalling}
+        {#if updateQueued}
+          {$t("update.queued")}
+        {:else if updateInstalling}
           {$t("update.installing")}
         {:else if updateChecking}
           {$t("update.checking")}

@@ -312,6 +312,12 @@ export type Diagnostics = {
   warnings: string[];
 };
 
+export type UpdateProgress = {
+  phase: "downloading" | "verifying" | "installing";
+  downloaded: number;
+  total: number;
+};
+
 export type UpdateAsset = {
   name: string;
   downloadUrl: string;

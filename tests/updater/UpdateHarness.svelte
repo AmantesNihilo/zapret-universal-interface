@@ -28,6 +28,7 @@
     updateLastChecked={updater.lastChecked}
     updateManualChecked={updater.manualChecked}
     updateInstalling={updater.installing}
+    updateQueued={updater.queued}
     onUpdateSettings={() => {}}
     onCheckUpdates={() => updater.checkManual()}
   />
@@ -36,9 +37,10 @@
   open={updater.open}
   info={updater.info}
   installing={updater.installing}
+  progress={updater.progress}
   onClose={() => updater.postpone()}
   onOpenRelease={() => updater.openRelease()}
   onOpenPortable={() => updater.openPortableDownload()}
-  onInstall={() => updater.install()}
+  onInstall={(onExit) => updater.install(onExit)}
 />
 <AppNotifications {error} onCloseError={() => error = null} />
