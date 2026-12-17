@@ -21,3 +21,24 @@ figure{margin:0}.hero-figure figcaption{text-align:center;margin-top:12px}.scene
 @media(max-width:690px){.shell{width:calc(100% - 32px)}.top,.footer{gap:15px}.top{padding:13px 0}.top nav{gap:12px}.top nav a{font-size:.875rem}.top .brand img{width:30px;height:30px}.top .brand{gap:6px;font-size:1.17rem}.hero,.interface,.guide{grid-template-columns:minmax(0,1fr);gap:27px;padding-block:38px}.pitch h1{font-size:clamp(3.25rem,12vw,5.25rem)}.pitch p{max-width:48ch}.guide h2 br:first-of-type{display:none}.scene{border-radius:20px}.tile{min-height:82px}.guide .video{margin-top:5px}.actions{margin-top:20px}.footer{padding-bottom:30px}.flow{height:31px}}
 @media(max-width:365px){.top nav{gap:9px}.top nav a{font-size:.78rem}.tile strong{font-size:.91rem}.tile>span:last-child{font-size:.77rem}.actions>.button{width:100%}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:0s!important;transition-duration:0s!important}}
+
+.brand-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.brand-credit {
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+@media (max-width: 690px) {
+  .brand-wordmark {
+    flex-direction: column;
+    gap: 2px;
+    line-height: 1.15;
+  }
+  .brand-credit { font-size: .68rem; }
+}
