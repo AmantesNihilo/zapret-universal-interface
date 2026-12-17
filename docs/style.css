@@ -23,22 +23,15 @@ figure{margin:0}.hero-figure figcaption{text-align:center;margin-top:12px}.scene
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:0s!important;transition-duration:0s!important}}
 
 .brand-wordmark {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 7px;
+  display: grid;
+  gap: 5px;
+  line-height: 1;
 }
 .brand-credit {
-  color: var(--muted);
-  font-size: .75rem;
+  color: #a79589;
+  font-size: .6875rem;
   font-weight: 400;
   letter-spacing: normal;
+  line-height: 1.15;
   white-space: nowrap;
-}
-@media (max-width: 690px) {
-  .brand-wordmark {
-    flex-direction: column;
-    gap: 2px;
-    line-height: 1.15;
-  }
-  .brand-credit { font-size: .68rem; }
 }
