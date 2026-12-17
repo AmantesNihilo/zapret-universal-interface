@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#201a17">
+<meta name="description" content="ZUI для Windows: управление Zapret и прокси Telegram, проверка и сравнение пресетов для вашей сети.">
+<title>ZUI для Windows · Zapret и прокси Telegram</title>
+<link rel="icon" href="assets/logo.png">
+<link rel="stylesheet" href="style.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">К содержанию</a>
+<header class="shell top">
+  <a class="brand" href="./" aria-label="ZUI, главная"><img src="assets/logo.png" width="38" height="38" alt=""><b>ZUI</b></a>
+  <nav aria-label="Навигация"><a href="#interface">Интерфейс</a><a href="#tests">Как начать</a><a href="https://github.com/AmantesNihilo/zapret-universal-interface">GitHub</a></nav>
+</header>
+<main id="main" tabindex="-1">
+<section class="hero shell" aria-labelledby="headline">
+  <div class="pitch">
+    <div class="pill"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1 1h6v6H1zm8 0h6v6H9zM1 9h6v6H1zm8 0h6v6H9z"/></svg> Приложение для Windows</div>
+    <h1 id="headline">Опять<br>не грузится<span>?</span></h1>
+    <p>YouTube крутит кружок, Discord не подключается, а Telegram ждёт сеть? ZUI помогает проверить доступ и подобрать настройки под ваше подключение.</p>
+    <div class="actions">
+      <a class="button primary" href="https://github.com/AmantesNihilo/zapret-universal-interface/releases/latest">Скачать для Windows</a>
+      <a class="button ghost" href="#tests">Посмотреть гайд</a>
+    </div>
+    <small>Windows 10 / 11 · x64 · Открытый исходный код</small>
+  </div>
+  <figure class="hero-figure">
+    <div class="scene">
+      <div class="tiles" aria-label="Знакомые проблемы">
+        <div class="tile yt"><span class="signal" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="#ff544c" d="M4 5h16a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3"/><path fill="#fff" d="m10 8 6 4-6 4z"/></svg></span><strong>YouTube</strong><span>Видео зависло</span></div>
+        <div class="tile dc"><span class="signal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 13v-2a8 8 0 0 1 16 0v2M4 13h3v6H6a2 2 0 0 1-2-2zm16 0h-3v6h1a2 2 0 0 0 2-2z"/></svg></span><strong>Discord</strong><span>Подключение…</span></div>
+        <div class="tile tg"><span class="signal" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 10.4 21 3l-3.1 17.2-6.1-4.8-3.1 3v-4.1l8.6-7.5-10.4 6.1z"/></svg></span><strong>Telegram</strong><span>Загрузка…</span></div>
+      </div>
+      <svg class="flow" viewBox="0 0 580 52" preserveAspectRatio="none" aria-hidden="true"><path d="M10 26h143c47 0 56-17 84-17s30 34 56 34 28-34 56-34 30 17 70 17h151"/></svg>
+      <img class="shot" src="assets/home.webp" width="1280" height="709" alt="Полное окно ZUI 2.3.0: главный экран с карточками Zapret и прокси Telegram" fetchpriority="high">
+    </div>
+    <figcaption>Интерфейс ZUI 2.3.0 · демонстрационный режим</figcaption>
+  </figure>
+</section>
+<section class="light" id="interface" aria-labelledby="interface-title">
+  <div class="shell interface">
+    <div class="interface-copy">
+      <p class="eyebrow">Интерфейс ZUI 2.3.0</p>
+      <h2 id="interface-title">Всё нужное<br>в одном окне.</h2>
+      <p>Запускайте Zapret и прокси Telegram по отдельности или вместе. Сравнивайте пресеты на своей сети и оставляйте под рукой те, которые вам подходят.</p>
+      <div class="choices" role="group" aria-label="Выбрать экран">
+        <button type="button" aria-pressed="true" data-view="home">Главная</button>
+        <button type="button" aria-pressed="false" data-view="test">Тесты</button>
+        <button type="button" aria-pressed="false" data-view="light">Оформление</button>
+      </div>
+    </div>
+    <figure class="gallery">
+      <img class="shot" id="gallery-image" src="assets/home.webp" width="1280" height="709" alt="Главный экран ZUI" loading="lazy">
+      <figcaption id="gallery-caption" aria-live="polite">Включайте только те сервисы, которые нужны.</figcaption>
+    </figure>
+  </div>
+</section>
+<section class="shell guide" id="tests" aria-labelledby="tests-title">
+  <div class="guide-copy">
+    <p class="eyebrow">Первый запуск</p>
+    <h2 id="tests-title">Как понять,<br> какой пресет<br> подходит?</h2>
+    <p>Пресет — это набор настроек. Сравните несколько на своём подключении, вместо того чтобы выбирать наугад.</p>
+    <ol class="steps" role="list">
+      <li><div><strong>Откройте «Тесты»</strong><span>Если Zapret уже запущен, сначала остановите его. Нажмите «Выбрать пресеты» и отметьте 2–3 варианта.</span></div></li>
+      <li><div><strong>Сравните результаты</strong><span>После прогона откройте «Детали теста». Смотрите на проверку нужного сервиса, а не только на общий балл.</span></div></li>
+      <li><div><strong>Проверьте в самом сервисе</strong><span>Примените подходящий пресет, включите Zapret на главной и попробуйте открыть видео или подключиться к чату.</span></div></li>
+    </ol>
+  </div>
+  <figure class="video">
+    <video controls playsinline preload="none" width="540" height="960" poster="assets/tests-cover.webp" aria-label="Видеогайд: как пользоваться тестами ZUI на Windows"><source src="assets/tests.mp4" type="video/mp4"><a href="assets/tests.mp4">Открыть видеогайд MP4</a></video>
+    <figcaption><a href="assets/tests.mp4">Открыть видеогайд MP4</a> · результаты в ролике приведены для примера</figcaption>
+  </figure>
+</section>
+<section class="shell download" aria-labelledby="download-title">
+  <div class="download-card"><div><h2 id="download-title">Попробуйте ZUI.</h2><p>На GitHub Releases есть установщик и portable-версия для Windows.</p></div><a class="button inverse" href="https://github.com/AmantesNihilo/zapret-universal-interface/releases/latest">Скачать для Windows</a></div>
+  <p class="note">ZUI не заменяет VPN и не меняет ваш IP-адрес. Какой пресет подойдёт, зависит от вашей сети.</p>
+</section>
+</main>
+<footer class="shell footer"><a class="brand" href="./" aria-label="ZUI, главная"><img src="assets/logo.png" width="34" height="34" alt=""><b>ZUI</b></a><a href="https://github.com/AmantesNihilo/zapret-universal-interface">Исходный код на GitHub</a><a href="https://github.com/AmantesNihilo/zapret-universal-interface/releases">Все релизы</a></footer>
+</body>
+</html>
