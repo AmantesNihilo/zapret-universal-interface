@@ -4,7 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#201a17">
-<meta name="description" content="ZUI для Windows: управление Zapret и прокси Telegram, проверка и сравнение пресетов для вашей сети.">
+<meta name="description" content="Управляйте Zapret и прокси Telegram в одном приложении для Windows. Проверяйте и сравнивайте пресеты на своей сети.">
+<link rel="canonical" href="https://amantesnihilo.github.io/zapret-universal-interface/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:site_name" content="ZUI">
+<meta property="og:title" content="ZUI для Windows — Zapret и прокси Telegram">
+<meta property="og:description" content="Управляйте Zapret и прокси Telegram в одном приложении для Windows. Проверяйте и сравнивайте пресеты на своей сети.">
+<meta property="og:url" content="https://amantesnihilo.github.io/zapret-universal-interface/">
+<meta property="og:image" content="https://amantesnihilo.github.io/zapret-universal-interface/assets/social-preview.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="709">
+<meta property="og:image:alt" content="Главный экран ZUI с карточками Zapret и прокси Telegram">
 <title>ZUI для Windows · Zapret и прокси Telegram</title>
 <link rel="icon" href="assets/logo.png">
 <link rel="stylesheet" href="style.css">
@@ -21,11 +33,12 @@
   <div class="pitch">
     <div class="pill"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M1 1h6v6H1zm8 0h6v6H9zM1 9h6v6H1zm8 0h6v6H9z"/></svg> Приложение для Windows</div>
     <h1 id="headline">Опять<br>не грузится<span>?</span></h1>
-    <p>YouTube крутит кружок, Discord не подключается, а Telegram ждёт сеть? ZUI помогает проверить доступ и подобрать настройки под ваше подключение.</p>
+    <p>ZUI — приложение для Windows, в котором можно включить Zapret и прокси Telegram, а также проверить, какой пресет работает в вашей сети.</p>
     <div class="actions">
-      <a class="button primary" href="https://github.com/AmantesNihilo/zapret-universal-interface/releases/latest">Скачать для Windows</a>
+      <a class="button primary" href="https://github.com/AmantesNihilo/zapret-universal-interface/releases/latest" aria-describedby="download-hint">Скачать для Windows</a>
       <a class="button ghost" href="#tests">Посмотреть гайд</a>
     </div>
+    <small id="download-hint">Установщик EXE и portable ZIP на GitHub</small><br>
     <small>Windows 10 / 11 · x64 · Открытый исходный код</small>
   </div>
   <figure class="hero-figure">
@@ -65,7 +78,8 @@
     <h2 id="tests-title">Как понять,<br> какой пресет<br> подходит?</h2>
     <p>Пресет — это набор настроек. Сравните несколько на своём подключении, вместо того чтобы выбирать наугад.</p>
     <ol class="steps" role="list">
-      <li><div><strong>Откройте «Тесты»</strong><span>Если Zapret уже запущен, сначала остановите его. Нажмите «Выбрать пресеты» и отметьте 2–3 варианта.</span></div></li>
+      <li><div><strong>Выберите движок</strong><span>Откройте «Тесты». Если ZUI предложит выбрать движок, отметьте Zapret Classic или Zapret 2 и нажмите «Продолжить».</span></div></li>
+      <li><div><strong>Запустите проверку</strong><span>Если Zapret уже запущен, сначала остановите его. Нажмите «Выбрать пресеты» и отметьте 2–3 варианта.</span></div></li>
       <li><div><strong>Сравните результаты</strong><span>После прогона откройте «Детали теста». Смотрите на проверку нужного сервиса, а не только на общий балл.</span></div></li>
       <li><div><strong>Проверьте в самом сервисе</strong><span>Примените подходящий пресет, включите Zapret на главной и попробуйте открыть видео или подключиться к чату.</span></div></li>
     </ol>
